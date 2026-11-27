@@ -1,0 +1,461 @@
+[gd_scene format=3 uid="uid://c8m2v9castle01"]
+
+[ext_resource type="Script" path="res://scripts/levels/level3.gd" id="1_level3"]
+[ext_resource type="PackedScene" uid="uid://c3b3hh2ftumly" path="res://scenes/player/character_body_2d.tscn" id="2_player"]
+[ext_resource type="TileSet" path="res://assets/tilesets/dungeon_tileset.tres" id="3_tileset"]
+[ext_resource type="Script" path="res://scripts/levels/moving_platform.gd" id="4_moving"]
+[ext_resource type="Script" path="res://scripts/levels/level3_enemy.gd" id="5_enemy"]
+[ext_resource type="AudioStream" uid="uid://da3q082q3w854" path="res://assets/audio/music/Jesús Lastra - Hydrosphere.mp3" id="6_music"]
+[ext_resource type="Shader" path="res://scripts/levels/rv_lighting.gdshader" id="7_rv_light"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ruin_valley/sp_demonic_block.png" id="8_demonic_block"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ruin_valley/sp_gate.png" id="9_gate1"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ruin_valley/sp_boss_gate.png" id="10_gate2"]
+
+[sub_resource type="Gradient" id="Gradient_sky"]
+offsets = PackedFloat32Array(0, 0.5, 1)
+colors = PackedColorArray(0.015, 0.01, 0.035, 1, 0.055, 0.03, 0.105, 1, 0.02, 0.012, 0.045, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_sky"]
+gradient = SubResource("Gradient_sky")
+fill_to = Vector2(0, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_rv_lighting"]
+shader = ExtResource("7_rv_light")
+shader_parameter/cam_top_left = Vector2(0, 0)
+shader_parameter/cam_view_size = Vector2(640, 360)
+shader_parameter/ambient_tint = Vector3(0.22, 0.17, 0.30)
+shader_parameter/light_count = 0
+
+[sub_resource type="Gradient" id="Gradient_dust"]
+offsets = PackedFloat32Array(0, 0.3, 0.7, 1)
+colors = PackedColorArray(0.75, 0.45, 1, 0, 0.72, 0.42, 0.95, 0.45, 0.55, 0.32, 0.85, 0.35, 0.25, 0.15, 0.45, 0)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_spikes_pit"]
+size = Vector2(320, 14)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_moving_block"]
+size = Vector2(58, 50)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_spikes_ceil"]
+size = Vector2(128, 14)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_key"]
+size = Vector2(32, 32)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_chest"]
+size = Vector2(36, 36)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_gate1"]
+size = Vector2(36, 72)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_gate1_closed"]
+atlas = ExtResource("9_gate1")
+region = Rect2(0, 0, 19, 65)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_miniboss"]
+size = Vector2(68, 66)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_spikes_trench"]
+size = Vector2(64, 14)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_gate2"]
+size = Vector2(30, 80)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_gate2_closed"]
+atlas = ExtResource("10_gate2")
+region = Rect2(0, 0, 19, 64)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_boss"]
+size = Vector2(96, 84)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_mob_small"]
+size = Vector2(28, 22)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_mob_med"]
+size = Vector2(38, 46)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_boss_bg"]
+bg_color = Color(0.05, 0.03, 0.08, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.65, 0.25, 0.95, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_boss_fill"]
+bg_color = Color(0.75, 0.22, 0.88, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[node name="Level3" type="Node2D"]
+script = ExtResource("1_level3")
+
+[node name="SCENARIO" type="CanvasLayer" parent="."]
+layer = -10
+
+[node name="TwilightSky" type="TextureRect" parent="SCENARIO"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = SubResource("GradientTexture2D_sky")
+
+[node name="SETUP" type="Node2D" parent="."]
+
+[node name="player" parent="SETUP" instance=ExtResource("2_player")]
+position = Vector2(96, 928)
+scale = Vector2(0.88, 0.88)
+use_flat_ground_clamp = false
+wall_jump_enabled = true
+
+[node name="Camera2D" type="Camera2D" parent="SETUP/player"]
+zoom = Vector2(3, 3)
+process_callback = 0
+limit_left = -48
+limit_top = 0
+limit_right = 2784
+limit_bottom = 1040
+position_smoothing_enabled = true
+position_smoothing_speed = 8.0
+
+[node name="MANAGERS" type="Node" parent="."]
+
+[node name="bg_music" type="AudioStreamPlayer" parent="MANAGERS"]
+stream = ExtResource("6_music")
+volume_db = -6.0
+
+[node name="ENVIRONMENT" type="Node2D" parent="."]
+
+[node name="BG_Tiles" type="TileMapLayer" parent="ENVIRONMENT"]
+z_index = -2
+modulate = Color(0.56, 0.42, 0.74, 1)
+tile_set = ExtResource("3_tileset")
+collision_enabled = false
+
+[node name="PropsBack" type="Node2D" parent="ENVIRONMENT"]
+z_index = -1
+
+[node name="AnimatedLights" type="Node2D" parent="ENVIRONMENT"]
+z_index = -1
+
+[node name="FG_Tiles" type="TileMapLayer" parent="ENVIRONMENT"]
+modulate = Color(0.66, 0.54, 0.82, 1)
+tile_set = ExtResource("3_tileset")
+
+[node name="AtmosphereDust" type="CPUParticles2D" parent="ENVIRONMENT"]
+position = Vector2(1300, 480)
+amount = 75
+lifetime = 6.0
+preprocess = 3.0
+emission_shape = 3
+emission_rect_extents = Vector2(1400, 520)
+direction = Vector2(0.2, -1)
+spread = 60.0
+gravity = Vector2(0, -4)
+initial_velocity_min = 6.0
+initial_velocity_max = 18.0
+scale_amount_min = 1.2
+scale_amount_max = 2.4
+color_ramp = SubResource("Gradient_dust")
+
+[node name="PLACEHOLDERS" type="Node2D" parent="."]
+
+[node name="Placeholder_Spikes_1" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(280, 712)
+collision_layer = 0
+collision_mask = 4
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_Spikes_1"]
+shape = SubResource("RectangleShape2D_spikes_pit")
+
+[node name="Placeholder_MovingBlock" type="AnimatableBody2D" parent="PLACEHOLDERS"]
+position = Vector2(180, 636)
+sync_to_physics = true
+script = ExtResource("4_moving")
+move_distance = 340.0
+move_speed = 82.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_MovingBlock"]
+shape = SubResource("RectangleShape2D_moving_block")
+
+[node name="Sprite2D" type="Sprite2D" parent="PLACEHOLDERS/Placeholder_MovingBlock"]
+texture_filter = 1
+scale = Vector2(0.8, 0.8)
+texture = ExtResource("8_demonic_block")
+
+[node name="Placeholder_CeilingSpikes" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(640, 280)
+collision_layer = 0
+collision_mask = 4
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_CeilingSpikes"]
+shape = SubResource("RectangleShape2D_spikes_ceil")
+
+[node name="Placeholder_Key" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(576, 224)
+collision_layer = 0
+collision_mask = 4
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_Key"]
+shape = SubResource("RectangleShape2D_key")
+
+[node name="SecretChest" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(224, 240)
+collision_layer = 0
+collision_mask = 4
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/SecretChest"]
+shape = SubResource("RectangleShape2D_chest")
+
+[node name="Placeholder_Gate1" type="StaticBody2D" parent="PLACEHOLDERS"]
+z_index = -1
+position = Vector2(1568, 204)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_Gate1"]
+shape = SubResource("RectangleShape2D_gate1")
+
+[node name="GateSprite" type="Sprite2D" parent="PLACEHOLDERS/Placeholder_Gate1"]
+texture_filter = 1
+scale = Vector2(1.85, 1.12)
+texture = SubResource("AtlasTexture_gate1_closed")
+
+[node name="Placeholder_MiniBoss" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(2510, 257)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "SKELETON GUARD"
+enemy_type = "skeleton_guard"
+max_health = 105.0
+patrol_range = 95.0
+hit_radius = 36.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_MiniBoss"]
+shape = SubResource("RectangleShape2D_miniboss")
+
+[node name="Label" type="Label" parent="PLACEHOLDERS/Placeholder_MiniBoss"]
+offset_left = -56.0
+offset_top = -46.0
+offset_right = 56.0
+offset_bottom = -22.0
+theme_override_font_sizes/font_size = 8
+text = "SKELETON GUARD (105)"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Placeholder_Spikes_Trench" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(2096, 808)
+collision_layer = 0
+collision_mask = 4
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_Spikes_Trench"]
+shape = SubResource("RectangleShape2D_spikes_trench")
+
+[node name="Placeholder_Gate2" type="StaticBody2D" parent="PLACEHOLDERS"]
+z_index = -1
+position = Vector2(1960, 776)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_Gate2"]
+shape = SubResource("RectangleShape2D_gate2")
+
+[node name="GateSprite" type="Sprite2D" parent="PLACEHOLDERS/Placeholder_Gate2"]
+texture_filter = 1
+scale = Vector2(1.6, 1.25)
+texture = SubResource("AtlasTexture_gate2_closed")
+
+[node name="Placeholder_Boss" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(1376, 886)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "CASTLE OVERLORD"
+enemy_type = "boss_overlord"
+max_health = 210.0
+is_main_boss = true
+patrol_range = 190.0
+move_speed = 65.0
+dash_speed = 230.0
+hit_radius = 48.0
+active = false
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Placeholder_Boss"]
+shape = SubResource("RectangleShape2D_boss")
+
+[node name="Label" type="Label" parent="PLACEHOLDERS/Placeholder_Boss"]
+offset_left = -56.0
+offset_top = -58.0
+offset_right = 56.0
+offset_bottom = -34.0
+theme_override_font_sizes/font_size = 9
+text = "CASTLE OVERLORD (210)"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Mob_EntrySlime" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(264, 920)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "SLIME"
+enemy_type = "slime"
+max_health = 35.0
+patrol_range = 52.0
+move_speed = 42.0
+hit_radius = 18.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_EntrySlime"]
+shape = SubResource("RectangleShape2D_mob_small")
+
+[node name="Mob_CeilingSlime" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(360, 103)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "CEILING SLIME"
+enemy_type = "ceiling_slime"
+max_health = 35.0
+patrol_range = 68.0
+move_speed = 46.0
+hit_radius = 18.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_CeilingSlime"]
+shape = SubResource("RectangleShape2D_mob_small")
+
+[node name="Mob_BridgeBat" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(1010, 310)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "CAVE BAT"
+enemy_type = "bat"
+max_health = 35.0
+patrol_range = 92.0
+move_speed = 68.0
+hit_radius = 22.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_BridgeBat"]
+shape = SubResource("RectangleShape2D_mob_small")
+
+[node name="Mob_KeepSkeleton" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(2280, 272)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "SKELETON"
+enemy_type = "skeleton"
+max_health = 70.0
+patrol_range = 48.0
+move_speed = 54.0
+dash_speed = 135.0
+hit_radius = 24.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_KeepSkeleton"]
+shape = SubResource("RectangleShape2D_mob_med")
+
+[node name="LightingLayer" type="CanvasLayer" parent="."]
+layer = 1
+
+[node name="DarknessShader" type="ColorRect" parent="LightingLayer"]
+material = SubResource("ShaderMaterial_rv_lighting")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="CANVASSES" type="Node" parent="."]
+
+[node name="Canvas" type="CanvasLayer" parent="CANVASSES"]
+layer = 2
+
+[node name="HUDSYSTEMPROTOTYPE" type="Control" parent="CANVASSES/Canvas"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="HEALTH" type="HBoxContainer" parent="CANVASSES/Canvas/HUDSYSTEMPROTOTYPE"]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 28.0
+offset_right = 400.0
+offset_bottom = 68.0
+theme_override_constants/separation = 8
+
+[node name="TEXT" type="Label" parent="CANVASSES/Canvas/HUDSYSTEMPROTOTYPE/HEALTH"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.82, 0.58, 1, 1)
+theme_override_font_sizes/font_size = 18
+text = "NABAB AKA N'"
+
+[node name="HEALTHBar" type="ProgressBar" parent="CANVASSES/Canvas/HUDSYSTEMPROTOTYPE/HEALTH"]
+visible = false
+layout_mode = 2
+
+[node name="BOSSHEALTH" type="VBoxContainer" parent="CANVASSES/Canvas/HUDSYSTEMPROTOTYPE"]
+visible = false
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -90.0
+offset_right = 260.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="BossLabel" type="Label" parent="CANVASSES/Canvas/HUDSYSTEMPROTOTYPE/BOSSHEALTH"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.45, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "CASTLE OVERLORD [BOSS]"
+horizontal_alignment = 1
+
+[node name="BOSSHEALTH" type="ProgressBar" parent="CANVASSES/Canvas/HUDSYSTEMPROTOTYPE/BOSSHEALTH"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_boss_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_boss_fill")
+value = 100.0
+show_percentage = false
+
+[node name="status" type="Label" parent="CANVASSES/Canvas"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -360.0
+offset_top = 24.0
+offset_right = 360.0
+offset_bottom = 52.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.88, 0.65, 1, 0.95)
+theme_override_font_sizes/font_size = 17
+text = "RUIN CASTLE DUNGEON"
+horizontal_alignment = 1
+
+[node name="ObjectiveLabel" type="Label" parent="CANVASSES/Canvas"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -460.0
+offset_top = 56.0
+offset_right = 460.0
+offset_bottom = 82.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.76, 0.72, 0.98, 0.92)
+theme_override_font_sizes/font_size = 13
+text = "FIND THE KEY IN THE TOP-LEFT VAULT  |  HOLD TOWARD WALL + SPACE TO CLIMB"
+horizontal_alignment = 1

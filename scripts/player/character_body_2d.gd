@@ -22,6 +22,16 @@ const GRAVITY: float = 1100.0
 const ACCELERATION: float = 1600.0
 const FRICTION: float = 2400.0
 const AIR_ACCEL: float = 1100.0
+const WALL_SLIDE_SPEED: float = 24.0
+const WALL_STICK_GRAVITY: float = 90.0
+const WALL_JUMP_VELOCITY_Y: float = -400.0
+const WALL_JUMP_SPEED_X: float = 220.0
+const WALL_CLIMB_PUSH_X: float = 48.0
+const WALL_COYOTE_TIME: float = 0.14
+const WALL_JUMP_LOCK_TIME: float = 0.14
+const WALL_CLIMB_LOCK_TIME: float = 0.06
+const COYOTE_TIME: float = 0.10
+const JUMP_BUFFER_TIME: float = 0.12
 
 # States enum
 enum State {
@@ -29,6 +39,7 @@ enum State {
 	WALK,
 	SPRINT,
 	JUMP,
+	WALL_SLIDE,
 	DODGE,
 	ATTACK,
 	MECH_ARM,
@@ -62,7 +73,17 @@ var shockwave_radius: float = 16.0
 var shockwave_alpha: float = 1.0
 var shockwave_center: Vector2 = Vector2.ZERO
 
+@export var use_flat_ground_clamp: bool = true
+@export var wall_jump_enabled: bool = false
+
+var wall_coyote_timer: float = 0.0
+var last_wall_normal_x: float = 0.0
+var wall_jump_lock_timer: float = 0.0
+var coyote_timer: float = 0.0
+var jump_buffer_timer: float = 0.0
+
 var slam_particles: CPUParticles2D = null
+var wall_dust_particles: CPUParticles2D = null
 
 func _ready():
 	add_to_group("player")
@@ -80,7 +101,8 @@ func _ready():
 
 	visible = true
 	change_state(State.IDLE)
-	position.y = 0.0
+	if use_flat_ground_clamp:
+		position.y = 0.0
 	emit_signal("health_changed", current_health, MAX_HEALTH)
 
 func _setup_particles():
@@ -105,6 +127,22 @@ func _setup_particles():
 	slam_particles.color_ramp = slam_ramp
 	add_child(slam_particles)
 
+	wall_dust_particles = CPUParticles2D.new()
+	wall_dust_particles.name = "WallDustParticles"
+	wall_dust_particles.emitting = false
+	wall_dust_particles.one_shot = false
+	wall_dust_particles.amount = 14
+	wall_dust_particles.lifetime = 0.32
+	wall_dust_particles.direction = Vector2(0, -1)
+	wall_dust_particles.spread = 45.0
+	wall_dust_particles.initial_velocity_min = 18.0
+	wall_dust_particles.initial_velocity_max = 42.0
+	wall_dust_particles.gravity = Vector2(0, 120.0)
+	wall_dust_particles.scale_amount_min = 1.5
+	wall_dust_particles.scale_amount_max = 3.0
+	wall_dust_particles.color = Color(0.75, 0.78, 0.85, 0.65)
+	add_child(wall_dust_particles)
+
 func _physics_process(delta: float):
 	_update_timers(delta)
 
@@ -112,6 +150,8 @@ func _physics_process(delta: float):
 		queue_redraw()
 
 	if is_dead or current_state == State.DEAD:
+		if wall_dust_particles:
+			wall_dust_particles.emitting = false
 		velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
 		_apply_gravity(delta)
 		move_and_slide()
@@ -119,13 +159,22 @@ func _physics_process(delta: float):
 		return
 
 	if controls_locked:
+		if wall_dust_particles:
+			wall_dust_particles.emitting = false
 		velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
 		_apply_gravity(delta)
-		if current_state != State.IDLE and position.y >= 0.0:
+		if current_state != State.IDLE and _is_grounded():
 			change_state(State.IDLE)
 		move_and_slide()
 		_clamp_ground()
 		return
+
+	# Consume buffered jump when landing or touching/coyote-on-wall
+	if jump_buffer_timer > 0.0:
+		if can_wall_jump():
+			wall_jump()
+		elif can_jump():
+			jump()
 
 	# State physics
 	match current_state:
@@ -135,19 +184,22 @@ func _physics_process(delta: float):
 		State.JUMP:
 			_handle_air_movement(delta)
 
+		State.WALL_SLIDE:
+			_handle_wall_slide_movement(delta)
+
 		State.DODGE:
 			velocity.x = dodge_dir * DODGE_SPEED
 			dodge_timer -= delta
 			if dodge_timer <= 0.0:
 				is_dodging = false
 				is_invulnerable = false
-				if position.y >= 0.0:
+				if _is_grounded():
 					change_state(State.IDLE)
 				else:
 					change_state(State.JUMP)
 
 		State.ATTACK, State.MECH_ARM, State.PARRY:
-			if position.y >= 0.0:
+			if _is_grounded():
 				velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, AIR_ACCEL * 0.5 * delta)
@@ -155,7 +207,7 @@ func _physics_process(delta: float):
 			if attack_timer <= 0.0:
 				is_attacking = false
 				is_taunting = false
-				if position.y >= 0.0:
+				if _is_grounded():
 					change_state(State.IDLE)
 				else:
 					change_state(State.JUMP)
@@ -163,29 +215,100 @@ func _physics_process(delta: float):
 		State.HURT:
 			velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
 
-	# Apply gravity whenever off the ground
+	# Apply gravity whenever off the ground (wall-slide uses reduced stick gravity)
 	_apply_gravity(delta)
 
 	move_and_slide()
 	_clamp_ground()
+	_check_wall_stick()
+
+func _is_grounded() -> bool:
+	if use_flat_ground_clamp:
+		return position.y >= 0.0 or is_on_floor()
+	return is_on_floor()
 
 func _apply_gravity(delta: float):
-	if position.y < 0.0 or not is_on_floor():
-		velocity.y += GRAVITY * delta
-	elif velocity.y > 0.0:
-		velocity.y = 0.0
+	if current_state == State.WALL_SLIDE:
+		if velocity.y < 0.0:
+			velocity.y += GRAVITY * delta
+		else:
+			velocity.y = min(velocity.y + WALL_STICK_GRAVITY * delta, WALL_SLIDE_SPEED)
+		return
+
+	if use_flat_ground_clamp:
+		if position.y < 0.0 or not is_on_floor():
+			velocity.y += GRAVITY * delta
+		elif velocity.y > 0.0:
+			velocity.y = 0.0
+	else:
+		if not is_on_floor():
+			velocity.y += GRAVITY * delta
+		elif velocity.y > 0.0:
+			velocity.y = 0.0
 
 func _clamp_ground():
-	if position.y >= 0.0:
-		position.y = 0.0
-		if velocity.y > 0.0:
-			velocity.y = 0.0
-		if current_state == State.JUMP:
-			var move_input = _get_horizontal_input()
-			if move_input != 0.0:
-				change_state(State.SPRINT)
-			else:
-				change_state(State.IDLE)
+	if use_flat_ground_clamp:
+		if position.y >= 0.0:
+			position.y = 0.0
+			if velocity.y > 0.0:
+				velocity.y = 0.0
+			if current_state in [State.JUMP, State.WALL_SLIDE]:
+				var move_input = _get_horizontal_input()
+				if move_input != 0.0:
+					change_state(State.SPRINT)
+				else:
+					change_state(State.IDLE)
+	else:
+		if is_on_floor():
+			coyote_timer = COYOTE_TIME
+			if velocity.y > 0.0:
+				velocity.y = 0.0
+			if current_state in [State.JUMP, State.WALL_SLIDE]:
+				var move_input = _get_horizontal_input()
+				if move_input != 0.0:
+					change_state(State.SPRINT)
+				else:
+					change_state(State.IDLE)
+		elif current_state in [State.IDLE, State.WALK, State.SPRINT]:
+			change_state(State.JUMP)
+
+func _is_pressing_down() -> bool:
+	return Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_action_pressed("ui_down")
+
+func _check_wall_stick():
+	if not wall_jump_enabled or _is_grounded():
+		if wall_dust_particles:
+			wall_dust_particles.emitting = false
+		if current_state == State.WALL_SLIDE and _is_grounded():
+			change_state(State.IDLE)
+		return
+
+	if _is_pressing_down():
+		if wall_dust_particles:
+			wall_dust_particles.emitting = false
+		if current_state == State.WALL_SLIDE:
+			change_state(State.JUMP)
+		return
+
+	var move_input = _get_horizontal_input()
+	if is_on_wall():
+		var wn = get_wall_normal()
+		if abs(wn.x) > 0.7:
+			var pressing_into_wall = (move_input != 0.0 and sign(move_input) == -sign(wn.x))
+			if current_state == State.WALL_SLIDE:
+				last_wall_normal_x = wn.x
+				wall_coyote_timer = WALL_COYOTE_TIME
+			elif current_state == State.JUMP and wall_jump_lock_timer <= 0.0 and pressing_into_wall:
+				last_wall_normal_x = wn.x
+				wall_coyote_timer = WALL_COYOTE_TIME
+				change_state(State.WALL_SLIDE)
+	elif current_state == State.WALL_SLIDE:
+		change_state(State.JUMP)
+
+	if wall_dust_particles:
+		wall_dust_particles.emitting = (current_state == State.WALL_SLIDE)
+		if current_state == State.WALL_SLIDE:
+			wall_dust_particles.position = Vector2(-last_wall_normal_x * 8.0, -18.0)
 
 func _update_timers(delta: float):
 	if invulnerable_timer > 0.0:
@@ -195,6 +318,15 @@ func _update_timers(delta: float):
 
 	if mech_arm_cooldown > 0.0:
 		mech_arm_cooldown -= delta
+
+	if wall_coyote_timer > 0.0:
+		wall_coyote_timer -= delta
+	if wall_jump_lock_timer > 0.0:
+		wall_jump_lock_timer -= delta
+	if coyote_timer > 0.0:
+		coyote_timer -= delta
+	if jump_buffer_timer > 0.0:
+		jump_buffer_timer -= delta
 
 func _get_horizontal_input() -> float:
 	var move = 0.0
@@ -221,6 +353,8 @@ func _handle_ground_movement(delta: float):
 				change_state(State.IDLE)
 
 func _handle_air_movement(delta: float):
+	if wall_jump_lock_timer > 0.0:
+		return
 	var move_input = _get_horizontal_input()
 	if move_input != 0.0:
 		velocity.x = move_toward(velocity.x, move_input * MOVE_SPEED, AIR_ACCEL * delta)
@@ -238,15 +372,36 @@ func _handle_air_movement(delta: float):
 		elif velocity.y > 100.0:
 			animated_sprite.frame = 4
 
+func _handle_wall_slide_movement(_delta: float):
+	var move_input = _get_horizontal_input()
+	if _is_pressing_down() or (move_input != 0.0 and sign(move_input) == sign(last_wall_normal_x)):
+		# Pressing away or down detaches cleanly
+		velocity.x = last_wall_normal_x * 90.0 if (move_input != 0.0 and sign(move_input) == sign(last_wall_normal_x)) else 0.0
+		change_state(State.JUMP)
+		return
+	# Keep a gentle push against the wall so is_on_wall() remains true
+	velocity.x = -last_wall_normal_x * 24.0
+	if animated_sprite:
+		animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+
 func _unhandled_input(event: InputEvent):
 	if controls_locked or is_dead or current_state == State.DEAD:
 		return
 
-	# Jump: Space button (or W / ui_up)
+	# Jump press & buffer: Space button (or W / ui_up)
 	if (event is InputEventKey and event.is_pressed() and not event.is_echo() and (event.keycode == KEY_SPACE or event.keycode == KEY_W)) or event.is_action_pressed("ui_up") or (InputMap.has_action("jump") and event.is_action_pressed("jump")):
+		jump_buffer_timer = JUMP_BUFFER_TIME
+		if can_wall_jump():
+			wall_jump()
+			return
 		if can_jump():
 			jump()
 			return
+
+	# Variable jump height on release
+	if (event is InputEventKey and event.is_released() and (event.keycode == KEY_SPACE or event.keycode == KEY_W)) or event.is_action_released("ui_up") or (InputMap.has_action("jump") and event.is_action_released("jump")):
+		if not use_flat_ground_clamp and velocity.y < -120.0:
+			velocity.y *= 0.55
 
 	# Dash / Dodge: Shift button (or M / C)
 	if (event is InputEventKey and event.is_pressed() and not event.is_echo() and (event.keycode == KEY_SHIFT or event.keycode == KEY_M or event.keycode == KEY_C)) or (InputMap.has_action("dodge") and event.is_action_pressed("dodge")):
@@ -273,20 +428,55 @@ func _unhandled_input(event: InputEvent):
 			return
 
 func can_act() -> bool:
-	return current_state in [State.IDLE, State.WALK, State.SPRINT, State.JUMP] and not controls_locked and not is_dead
+	return current_state in [State.IDLE, State.WALK, State.SPRINT, State.JUMP, State.WALL_SLIDE] and not controls_locked and not is_dead
 
 func can_jump() -> bool:
-	return (position.y >= 0.0 or is_on_floor() or current_state in [State.IDLE, State.WALK, State.SPRINT]) and not controls_locked and not is_dead
+	return (_is_grounded() or coyote_timer > 0.0 or current_state in [State.IDLE, State.WALK, State.SPRINT]) and not controls_locked and not is_dead
+
+func can_wall_jump() -> bool:
+	return wall_jump_enabled and not _is_grounded() and (current_state == State.WALL_SLIDE or wall_coyote_timer > 0.0) and abs(last_wall_normal_x) > 0.5 and not controls_locked and not is_dead
 
 func can_attack() -> bool:
-	return current_state in [State.IDLE, State.WALK, State.SPRINT, State.JUMP] and not controls_locked and not is_dead
+	return current_state in [State.IDLE, State.WALK, State.SPRINT, State.JUMP, State.WALL_SLIDE] and not controls_locked and not is_dead
 
 func jump():
+	coyote_timer = 0.0
+	jump_buffer_timer = 0.0
 	change_state(State.JUMP)
 	velocity.y = JUMP_VELOCITY
 	if animated_sprite:
 		animated_sprite.stop()
 		animated_sprite.play("jump")
+
+func wall_jump():
+	jump_buffer_timer = 0.0
+	coyote_timer = 0.0
+	wall_coyote_timer = 0.0
+	var move_input = _get_horizontal_input()
+	var pressing_away = (move_input != 0.0 and sign(move_input) == sign(last_wall_normal_x))
+
+	if pressing_away:
+		# Holding away from the wall: full directional leap across a gap/chimney
+		wall_jump_lock_timer = WALL_JUMP_LOCK_TIME
+		velocity.x = last_wall_normal_x * WALL_JUMP_SPEED_X
+		velocity.y = WALL_JUMP_VELOCITY_Y
+		if animated_sprite:
+			animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+	else:
+		# Clinging / holding toward the wall (or neutral): climb straight UP the wall without bouncing off!
+		wall_jump_lock_timer = WALL_CLIMB_LOCK_TIME
+		velocity.x = -last_wall_normal_x * WALL_CLIMB_PUSH_X
+		velocity.y = WALL_JUMP_VELOCITY_Y
+		if animated_sprite:
+			animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+
+	change_state(State.JUMP)
+	if animated_sprite:
+		animated_sprite.stop()
+		if not pressing_away and animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_dash"):
+			animated_sprite.play("wall_dash")
+		else:
+			animated_sprite.play("jump")
 
 func attack():
 	change_state(State.ATTACK)
@@ -348,6 +538,14 @@ func change_state(new_state: State):
 			animated_sprite.play("sprint")
 		State.JUMP:
 			animated_sprite.play("jump")
+		State.WALL_SLIDE:
+			if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_slide"):
+				animated_sprite.play("wall_slide")
+			else:
+				# Temporary pose until dedicated wall-stick sprite is supplied
+				animated_sprite.play("jump")
+				animated_sprite.pause()
+				animated_sprite.frame = 1
 		State.DODGE:
 			animated_sprite.play("dodge")
 		State.ATTACK:
@@ -363,10 +561,10 @@ func change_state(new_state: State):
 
 func _on_frame_changed():
 	if current_state == State.ATTACK and animated_sprite.animation == "sword":
-		if animated_sprite.frame in [2, 3, 5, 6]:
+		if animated_sprite.frame in [1, 2, 3]:
 			check_sword_hit()
 	elif current_state == State.MECH_ARM and animated_sprite.animation == "mech arm_1":
-		if animated_sprite.frame == 3:
+		if animated_sprite.frame == 7:
 			execute_mech_arm_aoe()
 
 func _on_animation_finished():
@@ -374,26 +572,31 @@ func _on_animation_finished():
 		is_attacking = false
 		is_dodging = false
 		is_taunting = false
-		if position.y >= 0.0:
+		if _is_grounded():
 			change_state(State.IDLE)
 		else:
 			change_state(State.JUMP)
 
-func check_sword_hit():
-	var targets = []
+func _collect_damage_targets() -> Array:
+	var targets := []
 	for group_name in ["boss", "enemies"]:
 		for node in get_tree().get_nodes_in_group(group_name):
 			if not node in targets:
 				targets.append(node)
+	return targets
 
-	for b in targets:
+func check_sword_hit():
+	for b in _collect_damage_targets():
 		if is_instance_valid(b) and not b in current_attack_damaged:
 			if "is_dead" in b and b.is_dead:
 				continue
-			var to_boss_x = b.global_position.x - global_position.x
-			var is_facing = (to_boss_x > 0.0 and not animated_sprite.flip_h) or (to_boss_x < 0.0 and animated_sprite.flip_h)
-			var dist = global_position.distance_to(b.global_position)
-			if (is_facing or dist <= 45.0) and dist <= ATTACK_RANGE:
+			var extra_r := float(b.get("hit_radius")) if "hit_radius" in b else 0.0
+			var to_boss_x: float = b.global_position.x - global_position.x
+			var is_facing := (to_boss_x > 0.0 and not animated_sprite.flip_h) or (to_boss_x < 0.0 and animated_sprite.flip_h)
+			var dx := absf(to_boss_x)
+			var dy := absf(b.global_position.y - (global_position.y - 16.0))
+			var edge_dist := maxf(0.0, Vector2(dx, dy).length() - extra_r)
+			if (is_facing or dx <= 40.0 + extra_r) and edge_dist <= ATTACK_RANGE:
 				if b.has_method("take_damage"):
 					b.take_damage(ATTACK_DAMAGE)
 					current_attack_damaged.append(b)
@@ -408,17 +611,12 @@ func execute_mech_arm_aoe():
 	shockwave_alpha = 1.0
 	shockwave_center = global_position
 
-	var targets = []
-	for group_name in ["boss", "enemies"]:
-		for node in get_tree().get_nodes_in_group(group_name):
-			if not node in targets:
-				targets.append(node)
-
-	for b in targets:
+	for b in _collect_damage_targets():
 		if is_instance_valid(b):
 			if "is_dead" in b and b.is_dead:
 				continue
-			if global_position.distance_to(b.global_position) <= MECH_ARM_RADIUS:
+			var extra_r := float(b.get("hit_radius")) if "hit_radius" in b else 0.0
+			if maxf(0.0, global_position.distance_to(b.global_position) - extra_r) <= MECH_ARM_RADIUS:
 				if b.has_method("take_damage"):
 					b.take_damage(MECH_ARM_DAMAGE)
 
