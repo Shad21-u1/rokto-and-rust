@@ -64,6 +64,12 @@ func increase_volume(step: float = 5.0):
 func decrease_volume(step: float = 5.0):
 	set_volume(master_volume - step)
 
+func toggle_sound():
+	if master_volume > 0.0:
+		set_volume(0.0)
+	else:
+		set_volume(100.0)
+
 func apply_volume(val: float):
 	var bus_idx = AudioServer.get_bus_index("Master")
 	if bus_idx >= 0:
@@ -106,15 +112,20 @@ func get_current_resolution_text() -> String:
 		return RESOLUTION_LABELS[clamp(resolution_index, 0, RESOLUTION_LABELS.size() - 1)] + " [FULLSCREEN]"
 	return RESOLUTION_LABELS[clamp(resolution_index, 0, RESOLUTION_LABELS.size() - 1)]
 
-func apply_resolution(idx: int, fs: bool):
+func apply_resolution(_idx: int, fs: bool):
+	var screen_idx := DisplayServer.window_get_current_screen()
+	var monitor_size := DisplayServer.screen_get_size(screen_idx)
+	if monitor_size.x <= 0 or monitor_size.y <= 0:
+		monitor_size = Vector2i(1920, 1080)
 	if fs:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		DisplayServer.window_set_size(monitor_size)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-		var target_size = RESOLUTIONS[clamp(idx, 0, RESOLUTIONS.size() - 1)]
-		DisplayServer.window_set_size(target_size)
-		var screen_rect = DisplayServer.screen_get_usable_rect()
-		var center_pos = screen_rect.position + (screen_rect.size - target_size) / 2
+		var half_size := Vector2i(maxi(640, monitor_size.x / 2), maxi(360, monitor_size.y / 2))
+		DisplayServer.window_set_size(half_size)
+		var screen_rect := DisplayServer.screen_get_usable_rect(screen_idx)
+		var center_pos := screen_rect.position + (screen_rect.size - half_size) / 2
 		DisplayServer.window_set_position(center_pos)
 
 # ================= GRAPHICS PRESETS =================

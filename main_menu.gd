@@ -34,21 +34,11 @@ var low_btn: Button = null
 var normal_btn: Button = null
 var high_btn: Button = null
 
-# World 2 Parallax Background nodes
-var w2_bg_container: Control = null
-var w2_sky: TextureRect = null
-var w2_bg_back: TextureRect = null
-var w2_bg_mid: TextureRect = null
-var w2_bg_lights: TextureRect = null
-var w2_bg_front: TextureRect = null
-var w2_spores: CPUParticles2D = null
-var w2_leaves: CPUParticles2D = null
-var w2_vignette: TextureRect = null
-
-var w2_scroll_back: float = 0.0
-var w2_scroll_mid: float = 0.0
-var w2_scroll_front: float = 0.0
-var w2_lights_time: float = 0.0
+# Level 3 Live Animated Background nodes
+var l3_bg_container: Control = null
+var l3_subviewport: SubViewport = null
+var l3_pan_camera: Camera2D = null
+var l3_pan_time: float = 0.0
 
 # Flowing Flames nodes
 var flame_layer: Control = null
@@ -79,6 +69,15 @@ var loading_tips: Array = [
 
 var pop_font: Font = null
 var pulse_time: float = 0.0
+var sel_sword_sprite: Sprite2D = null
+var sel_sword_target: Vector2 = Vector2.ZERO
+var opt_sword_sprite: Sprite2D = null
+var opt_sword_target: Vector2 = Vector2.ZERO
+var opt_status_label: Label = null
+var opt_fs_btn: Button = null
+var opt_vol_btn: Button = null
+var opt_max_btn: Button = null
+var opt_low_btn: Button = null
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -99,38 +98,15 @@ func _ready():
 func _process(delta: float):
 	pulse_time += delta * 3.5
 
-	# Animate World 2 moving parallax background
-	if w2_bg_container and w2_bg_container.visible:
-		w2_scroll_back -= 10.0 * delta
-		w2_scroll_mid -= 20.0 * delta
-		w2_scroll_front -= 35.0 * delta
-
-		const W2_TILE_WIDTH = 1836.0
-		while w2_scroll_back <= -W2_TILE_WIDTH:
-			w2_scroll_back += W2_TILE_WIDTH
-		while w2_scroll_back > 0.0:
-			w2_scroll_back -= W2_TILE_WIDTH
-
-		while w2_scroll_mid <= -W2_TILE_WIDTH:
-			w2_scroll_mid += W2_TILE_WIDTH
-		while w2_scroll_mid > 0.0:
-			w2_scroll_mid -= W2_TILE_WIDTH
-
-		while w2_scroll_front <= -W2_TILE_WIDTH:
-			w2_scroll_front += W2_TILE_WIDTH
-		while w2_scroll_front > 0.0:
-			w2_scroll_front -= W2_TILE_WIDTH
-
-		if w2_bg_back:
-			w2_bg_back.position.x = w2_scroll_back
-		if w2_bg_mid:
-			w2_bg_mid.position.x = w2_scroll_mid
-		if w2_bg_lights:
-			w2_bg_lights.position.x = w2_scroll_mid
-			w2_lights_time += delta * 2.2
-			w2_bg_lights.modulate.a = 0.35 + 0.25 * sin(w2_lights_time)
-		if w2_bg_front:
-			w2_bg_front.position.x = w2_scroll_front
+	# Slowly pan camera across Level 3 animated dungeon background
+	if l3_bg_container and l3_bg_container.visible and l3_pan_camera:
+		l3_pan_time += delta
+		var x_t := 0.5 - 0.5 * cos(l3_pan_time * 0.045)
+		var y_t := 0.5 + 0.5 * sin(l3_pan_time * 0.07)
+		l3_pan_camera.position = Vector2(
+			lerpf(420.0, 2200.0, x_t),
+			lerpf(320.0, 540.0, y_t)
+		)
 
 	if is_loading:
 		loading_timer += delta
@@ -155,11 +131,30 @@ func _process(delta: float):
 			finish_loading_sequence()
 		return
 
-	# Idle / Ambient pulse on active view
+	# Smooth breathing alpha for main menu logo & selection menu (noticeable fade out & back to normal)
 	if current_view == "main":
-		var prompt = find_child("PressEnterPrompt", true, false)
-		if prompt:
-			prompt.modulate.a = 0.5 + 0.5 * sin(pulse_time)
+		var breath := 0.12 + 0.88 * (0.5 + 0.5 * sin(pulse_time * 0.75))
+		var logo_anim = find_child("LogoAnim", true, false)
+		if logo_anim:
+			logo_anim.modulate.a = breath
+		var sel_anim = find_child("SelectionMenuAnim", true, false)
+		if sel_anim:
+			sel_anim.modulate.a = breath
+		if sel_sword_sprite and sel_sword_target != Vector2.ZERO:
+			var hover_bob := sin(pulse_time * 1.1) * 4.0
+			var desired_pos := sel_sword_target + Vector2(hover_bob, 0.0)
+			sel_sword_sprite.position = sel_sword_sprite.position.lerp(desired_pos, minf(1.0, delta * 14.0))
+			sel_sword_sprite.modulate.a = 0.35 + 0.65 * (0.5 + 0.5 * sin(pulse_time * 0.75))
+	elif current_view == "options":
+		var breath := 0.12 + 0.88 * (0.5 + 0.5 * sin(pulse_time * 0.75))
+		var opt_spr = find_child("OptionsMenuSprite", true, false)
+		if opt_spr:
+			opt_spr.modulate.a = breath
+		if opt_sword_sprite and opt_sword_target != Vector2.ZERO:
+			var hover_bob := sin(pulse_time * 1.1) * 4.0
+			var desired_pos := opt_sword_target + Vector2(hover_bob, 0.0)
+			opt_sword_sprite.position = opt_sword_sprite.position.lerp(desired_pos, minf(1.0, delta * 14.0))
+			opt_sword_sprite.modulate.a = 0.35 + 0.65 * (0.5 + 0.5 * sin(pulse_time * 0.75))
 	elif current_view == "char_select":
 		# Cycle moveset preview animation
 		moveset_timer += delta
@@ -214,184 +209,81 @@ func build_metroidvania_ui():
 		if old_part:
 			old_part.visible = false
 
-	# 0. World 2 Moving Parallax Background Layer
-	build_world2_background()
-	# 1. Flowing Flames Layer in background
-	build_flames_fx()
-	# 2. Main View (Home)
+	# 0. Level 3 Slow-Moving Animated Background Layer
+	build_level3_background()
+	# 1. Main View (Home)
 	build_main_view()
-	# 3. Character Selection View
+	# 2. Character / Skill Showcase View
 	build_char_select_view()
-	# 4. Options View
+	# 3. Options View
 	build_options_view()
-	# 5. Loading Screen View (Running Nobab)
+	# 4. Loading Screen View (Running Nobab)
 	build_loading_screen_view()
 
-# ================= WORLD 2 MOVING PARALLAX BACKGROUND =================
-func build_world2_background():
-	w2_bg_container = Control.new()
-	w2_bg_container.name = "World2Background"
-	w2_bg_container.set_anchors_preset(PRESET_FULL_RECT)
-	w2_bg_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(w2_bg_container)
+# ================= LEVEL 3 SLOW-MOVING ANIMATED BACKGROUND =================
+func build_level3_background():
+	l3_bg_container = Control.new()
+	l3_bg_container.name = "Level3Background"
+	l3_bg_container.set_anchors_preset(PRESET_FULL_RECT)
+	l3_bg_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(l3_bg_container)
 
-	# 1. Forest Sky Gradient
-	var sky_grad = Gradient.new()
-	sky_grad.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
-	sky_grad.colors = PackedColorArray([
-		Color(0.04, 0.08, 0.07, 1.0),
-		Color(0.08, 0.20, 0.16, 1.0),
-		Color(0.16, 0.36, 0.26, 1.0),
-		Color(0.35, 0.60, 0.42, 1.0)
-	])
-	var sky_tex = GradientTexture2D.new()
-	sky_tex.gradient = sky_grad
-	sky_tex.fill_to = Vector2(0, 1)
+	var svc = SubViewportContainer.new()
+	svc.name = "Level3ViewportContainer"
+	svc.set_anchors_preset(PRESET_FULL_RECT)
+	svc.stretch = true
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l3_bg_container.add_child(svc)
 
-	w2_sky = TextureRect.new()
-	w2_sky.name = "ForestSky"
-	w2_sky.texture = sky_tex
-	w2_sky.set_anchors_preset(PRESET_FULL_RECT)
-	w2_sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	w2_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	w2_bg_container.add_child(w2_sky)
+	l3_subviewport = SubViewport.new()
+	l3_subviewport.name = "Level3Viewport"
+	l3_subviewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	l3_subviewport.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	l3_subviewport.handle_input_locally = false
+	svc.add_child(l3_subviewport)
 
-	# 2. Back Trees Parallax Layer
-	var back_tex = load("res://assets/sprites/backgrounds/parallax_forest/parallax-forest-back-trees.png")
-	if back_tex:
-		w2_bg_back = TextureRect.new()
-		w2_bg_back.name = "BackTrees"
-		w2_bg_back.texture = back_tex
-		w2_bg_back.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		w2_bg_back.stretch_mode = TextureRect.STRETCH_TILE
-		w2_bg_back.size = Vector2(1632.0, 160.0)
-		w2_bg_back.scale = Vector2(6.75, 6.75)
-		w2_bg_back.modulate = Color(0.72, 0.85, 0.82, 0.95)
-		w2_bg_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		w2_bg_container.add_child(w2_bg_back)
+	if ResourceLoader.exists("res://scenes/levels/level3.tscn"):
+		var l3_packed = load("res://scenes/levels/level3.tscn") as PackedScene
+		if l3_packed:
+			var l3_inst = l3_packed.instantiate()
+			l3_subviewport.add_child(l3_inst)
 
-	# 3. Mid Trees Parallax Layer
-	var mid_tex = load("res://assets/sprites/backgrounds/parallax_forest/parallax-forest-middle-trees.png")
-	if mid_tex:
-		w2_bg_mid = TextureRect.new()
-		w2_bg_mid.name = "MidTrees"
-		w2_bg_mid.texture = mid_tex
-		w2_bg_mid.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		w2_bg_mid.stretch_mode = TextureRect.STRETCH_TILE
-		w2_bg_mid.size = Vector2(1632.0, 160.0)
-		w2_bg_mid.scale = Vector2(6.75, 6.75)
-		w2_bg_mid.modulate = Color(0.85, 0.98, 0.92, 0.95)
-		w2_bg_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		w2_bg_container.add_child(w2_bg_mid)
+			# Hide player, HUD, and level music so only the animated dungeon world runs
+			var l3_player = l3_inst.get_node_or_null("SETUP/player")
+			if l3_player:
+				l3_player.visible = false
+				l3_player.process_mode = Node.PROCESS_MODE_DISABLED
+			var l3_player_cam = l3_inst.get_node_or_null("SETUP/player/Camera2D")
+			if l3_player_cam and l3_player_cam is Camera2D:
+				l3_player_cam.enabled = false
+			var l3_canvas = l3_inst.get_node_or_null("CANVASSES")
+			if l3_canvas:
+				for child in l3_canvas.get_children():
+					if child is CanvasLayer:
+						child.visible = false
+			var l3_music = l3_inst.get_node_or_null("MANAGERS/bg_music")
+			if l3_music and l3_music is AudioStreamPlayer:
+				l3_music.stop()
 
-	# 4. Forest Lights Animated Pulsing Layer
-	var lights_tex = load("res://assets/sprites/backgrounds/parallax_forest/parallax-forest-lights.png")
-	if lights_tex:
-		w2_bg_lights = TextureRect.new()
-		w2_bg_lights.name = "ForestLights"
-		w2_bg_lights.texture = lights_tex
-		w2_bg_lights.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		w2_bg_lights.stretch_mode = TextureRect.STRETCH_TILE
-		w2_bg_lights.size = Vector2(1632.0, 160.0)
-		w2_bg_lights.scale = Vector2(6.75, 6.75)
-		w2_bg_lights.modulate = Color(1.15, 1.35, 0.95, 0.45)
-		w2_bg_lights.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		w2_bg_container.add_child(w2_bg_lights)
+			l3_pan_camera = Camera2D.new()
+			l3_pan_camera.name = "MenuPanCamera"
+			l3_pan_camera.zoom = Vector2(2.6, 2.6)
+			l3_pan_camera.limit_left = -48
+			l3_pan_camera.limit_top = 0
+			l3_pan_camera.limit_right = 2784
+			l3_pan_camera.limit_bottom = 1040
+			l3_pan_camera.position = Vector2(420.0, 430.0)
+			l3_pan_camera.enabled = true
+			l3_subviewport.add_child(l3_pan_camera)
+			l3_pan_camera.make_current()
 
-	# 5. Front Trees Parallax Layer
-	var front_tex = load("res://assets/sprites/backgrounds/parallax_forest/parallax-forest-front-trees.png")
-	if front_tex:
-		w2_bg_front = TextureRect.new()
-		w2_bg_front.name = "FrontTrees"
-		w2_bg_front.texture = front_tex
-		w2_bg_front.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		w2_bg_front.stretch_mode = TextureRect.STRETCH_TILE
-		w2_bg_front.size = Vector2(1632.0, 160.0)
-		w2_bg_front.scale = Vector2(6.75, 6.75)
-		w2_bg_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		w2_bg_container.add_child(w2_bg_front)
-
-	# 6. Wind Spores Atmosphere Particles
-	w2_spores = CPUParticles2D.new()
-	w2_spores.name = "WindSpores"
-	w2_spores.position = Vector2(960, 540)
-	w2_spores.amount = 45
-	w2_spores.lifetime = 6.0
-	w2_spores.preprocess = 4.0
-	w2_spores.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	w2_spores.emission_rect_extents = Vector2(1100, 600)
-	w2_spores.direction = Vector2(-1.0, 0.15)
-	w2_spores.spread = 25.0
-	w2_spores.gravity = Vector2(-15, 8)
-	w2_spores.initial_velocity_min = 18.0
-	w2_spores.initial_velocity_max = 45.0
-	w2_spores.tangential_accel_min = -12.0
-	w2_spores.tangential_accel_max = 12.0
-	w2_spores.scale_amount_min = 3.0
-	w2_spores.scale_amount_max = 6.0
-
-	var spore_curve = Curve.new()
-	spore_curve.add_point(Vector2(0.0, 0.4), 0.0, 1.5)
-	spore_curve.add_point(Vector2(0.5, 1.0), 0.0, 0.0)
-	spore_curve.add_point(Vector2(1.0, 0.2), -1.8, 0.0)
-	w2_spores.scale_amount_curve = spore_curve
-
-	var spore_grad = Gradient.new()
-	spore_grad.offsets = PackedFloat32Array([0.0, 0.4, 0.8, 1.0])
-	spore_grad.colors = PackedColorArray([
-		Color(0.85, 1.0, 0.8, 0.0),
-		Color(0.60, 1.0, 0.75, 0.8),
-		Color(0.40, 0.9, 0.65, 0.75),
-		Color(0.20, 0.7, 0.4, 0.0)
-	])
-	w2_spores.color_ramp = spore_grad
-	w2_bg_container.add_child(w2_spores)
-
-	# 7. Falling Leaves Particles
-	w2_leaves = CPUParticles2D.new()
-	w2_leaves.name = "FallingLeaves"
-	w2_leaves.position = Vector2(960, -20)
-	w2_leaves.amount = 22
-	w2_leaves.lifetime = 7.5
-	w2_leaves.preprocess = 5.0
-	w2_leaves.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	w2_leaves.emission_rect_extents = Vector2(1100, 20)
-	w2_leaves.direction = Vector2(-0.85, 1.0)
-	w2_leaves.spread = 35.0
-	w2_leaves.gravity = Vector2(-22, 28)
-	w2_leaves.initial_velocity_min = 25.0
-	w2_leaves.initial_velocity_max = 55.0
-	w2_leaves.angular_velocity_min = -60.0
-	w2_leaves.angular_velocity_max = 60.0
-	w2_leaves.tangential_accel_min = -18.0
-	w2_leaves.tangential_accel_max = 18.0
-	w2_leaves.scale_amount_min = 4.0
-	w2_leaves.scale_amount_max = 8.5
-
-	var leaf_curve = Curve.new()
-	leaf_curve.add_point(Vector2(0.0, 0.6), 0.0, 1.0)
-	leaf_curve.add_point(Vector2(0.4, 1.2), 0.2, -0.2)
-	leaf_curve.add_point(Vector2(1.0, 0.4), -1.2, 0.0)
-	w2_leaves.scale_amount_curve = leaf_curve
-
-	var leaf_grad = Gradient.new()
-	leaf_grad.offsets = PackedFloat32Array([0.0, 0.2, 0.8, 1.0])
-	leaf_grad.colors = PackedColorArray([
-		Color(0.50, 0.85, 0.55, 0.0),
-		Color(0.35, 0.75, 0.45, 0.85),
-		Color(0.25, 0.65, 0.35, 0.80),
-		Color(0.15, 0.45, 0.20, 0.0)
-	])
-	w2_leaves.color_ramp = leaf_grad
-	w2_bg_container.add_child(w2_leaves)
-
-	# 8. Forest Vignette
+	# Soft dark vignette so logo & minimal buttons read cleanly
 	var vig_grad = Gradient.new()
-	vig_grad.offsets = PackedFloat32Array([0.45, 0.85, 1.0])
+	vig_grad.offsets = PackedFloat32Array([0.35, 0.85, 1.0])
 	vig_grad.colors = PackedColorArray([
-		Color(0.0, 0.0, 0.0, 0.0),
-		Color(0.02, 0.12, 0.06, 0.25),
-		Color(0.01, 0.05, 0.02, 0.55)
+		Color(0.02, 0.01, 0.05, 0.25),
+		Color(0.02, 0.01, 0.05, 0.55),
+		Color(0.01, 0.01, 0.03, 0.78)
 	])
 	var vig_tex = GradientTexture2D.new()
 	vig_tex.gradient = vig_grad
@@ -399,13 +291,13 @@ func build_world2_background():
 	vig_tex.fill_from = Vector2(0.5, 0.5)
 	vig_tex.fill_to = Vector2(1.0, 1.0)
 
-	w2_vignette = TextureRect.new()
-	w2_vignette.name = "ForestVignette"
-	w2_vignette.texture = vig_tex
-	w2_vignette.set_anchors_preset(PRESET_FULL_RECT)
-	w2_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	w2_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	w2_bg_container.add_child(w2_vignette)
+	var l3_vignette = TextureRect.new()
+	l3_vignette.name = "DungeonVignette"
+	l3_vignette.texture = vig_tex
+	l3_vignette.set_anchors_preset(PRESET_FULL_RECT)
+	l3_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	l3_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l3_bg_container.add_child(l3_vignette)
 
 # ================= FLOWING FLAMES BACKGROUND =================
 func build_flames_fx():
@@ -730,95 +622,140 @@ func build_main_view():
 
 	var center_vbox = VBoxContainer.new()
 	center_vbox.set_anchors_preset(PRESET_CENTER)
-	center_vbox.custom_minimum_size = Vector2(650, 600)
-	center_vbox.offset_left = -325
-	center_vbox.offset_top = -300
-	center_vbox.offset_right = 325
-	center_vbox.offset_bottom = 300
-	center_vbox.add_theme_constant_override("separation", 18)
+	center_vbox.custom_minimum_size = Vector2(620, 620)
+	center_vbox.offset_left = -310
+	center_vbox.offset_top = -310
+	center_vbox.offset_right = 310
+	center_vbox.offset_bottom = 310
+	center_vbox.add_theme_constant_override("separation", 12)
 	center_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	main_view_container.add_child(center_vbox)
 
-	# Ornate Top Header Filigree
-	var dec_top = Label.new()
-	dec_top.text = "✦  ━━━━━━━━━━━━━  ✦"
-	dec_top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dec_top.add_theme_color_override("font_color", Color(0.85, 0.65, 0.35, 0.75))
-	center_vbox.add_child(dec_top)
+	# Big Animated Starting Logo (from Sprite-0001.ase)
+	var title_holder = Control.new()
+	title_holder.name = "Title"
+	title_holder.custom_minimum_size = Vector2(560, 290)
+	title_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var logo_tex_path := "res://assets/sprites/ui/rokto_rust_logo_sheet.png"
+	if ResourceLoader.exists(logo_tex_path):
+		var logo_tex := load(logo_tex_path) as Texture2D
+		if logo_tex:
+			var sf := SpriteFrames.new()
+			sf.remove_animation("default")
+			sf.add_animation("starting_menu")
+			sf.set_animation_loop("starting_menu", true)
+			sf.set_animation_speed("starting_menu", 10.5)
+			for i in range(11):
+				var at := AtlasTexture.new()
+				at.atlas = logo_tex
+				at.region = Rect2(i * 128, 0, 128, 128)
+				sf.add_frame("starting_menu", at)
+			var logo_anim := AnimatedSprite2D.new()
+			logo_anim.name = "LogoAnim"
+			logo_anim.sprite_frames = sf
+			logo_anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			logo_anim.position = Vector2(280, 155)
+			logo_anim.scale = Vector2(5.2, 5.2)
+			logo_anim.animation = &"starting_menu"
+			logo_anim.frame = 0
+			title_holder.add_child(logo_anim)
+	else:
+		var fallback_title = Label.new()
+		fallback_title.text = "Rokto & Rust"
+		if pop_font:
+			fallback_title.add_theme_font_override("font", pop_font)
+		fallback_title.add_theme_font_size_override("font_size", 56)
+		fallback_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title_holder.add_child(fallback_title)
+	center_vbox.add_child(title_holder)
 
-	# Title: Rokto & Rust (Exact text preserved!)
-	var title = Label.new()
-	title.name = "Title"
-	title.text = "Rokto & Rust"
-	if pop_font:
-		title.add_theme_font_override("font", pop_font)
-	title.add_theme_font_size_override("font_size", 56)
-	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.42, 1.0))
-	title.add_theme_color_override("font_shadow_color", Color(0.65, 0.15, 0.1, 0.95))
-	title.add_theme_constant_override("shadow_offset_x", 4)
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center_vbox.add_child(title)
+	# Animated Selection Menu Sprite (from selection menu.ase)
+	var sel_holder = Control.new()
+	sel_holder.name = "SelectionMenu"
+	sel_holder.custom_minimum_size = Vector2(360, 265)
+	sel_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	center_vbox.add_child(sel_holder)
 
-	# Subtitle: TOUGH TIMES ?? (Exact text preserved!)
-	var prompt = Label.new()
-	prompt.name = "PressEnterPrompt"
-	prompt.text = "TOUGH TIMES ??"
-	if pop_font:
-		prompt.add_theme_font_override("font", pop_font)
-	prompt.add_theme_font_size_override("font_size", 22)
-	prompt.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45, 1.0))
-	prompt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center_vbox.add_child(prompt)
+	var sel_tex_path := "res://assets/sprites/ui/selection_menu_sheet.png"
+	if ResourceLoader.exists(sel_tex_path):
+		var sel_tex := load(sel_tex_path) as Texture2D
+		if sel_tex:
+			var sel_sf := SpriteFrames.new()
+			sel_sf.remove_animation("default")
+			sel_sf.add_animation("selection_menu")
+			sel_sf.set_animation_loop("selection_menu", true)
+			sel_sf.set_animation_speed("selection_menu", 10.5)
+			for i in range(11):
+				var at := AtlasTexture.new()
+				at.atlas = sel_tex
+				at.region = Rect2(i * 128, 0, 128, 128)
+				sel_sf.add_frame("selection_menu", at)
+			var sel_anim := AnimatedSprite2D.new()
+			sel_anim.name = "SelectionMenuAnim"
+			sel_anim.sprite_frames = sel_sf
+			sel_anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sel_anim.position = Vector2(174.8, 163.2)
+			sel_anim.scale = Vector2(5.2, 5.2)
+			sel_anim.animation = &"selection_menu"
+			sel_anim.frame = 0
+			sel_holder.add_child(sel_anim)
 
-	var spacer = Control.new()
-	spacer.custom_minimum_size = Vector2(0, 10)
-	center_vbox.add_child(spacer)
+	var hit_empty := StyleBoxEmpty.new()
+	var hit_hover := create_stylebox(Color(0.02, 0.01, 0.05, 0.16), Color(0.05, 0.02, 0.08, 0.95), 0, 3)
+	var hit_press := create_stylebox(Color(0.02, 0.01, 0.05, 0.30), Color(0.02, 0.01, 0.04, 1.0), 0, 4)
 
-	# 1. PLAY BUTTON (Exact StartButton name for backward compatibility with world.gd!)
-	var play_btn = Button.new()
-	play_btn.name = "StartButton"
-	play_btn.custom_minimum_size = Vector2(340, 54)
-	play_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	style_metroidvania_button(play_btn, "PLAY  •  TEST YOUR FATE", 19, true)
-	play_btn.pressed.connect(func():
+	var set_sword_for_btn := func(b: Button):
+		# Tip of 64x64 sword is at x=24, vertical center at y=27.5 -> at 3.8x scale: offset (+30.4, +17.1)
+		sel_sword_target = Vector2(b.position.x + b.size.x + 14.0 + 30.4, b.position.y + b.size.y * 0.5 + 17.1)
+
+	var make_sprite_hitbox := func(btn_name: String, rect_pos: Vector2, rect_size: Vector2, action: Callable) -> Button:
+		var b := Button.new()
+		b.name = btn_name
+		b.text = ""
+		b.flat = true
+		b.position = rect_pos
+		b.size = rect_size
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.add_theme_stylebox_override("normal", hit_empty)
+		b.add_theme_stylebox_override("hover", hit_hover)
+		b.add_theme_stylebox_override("pressed", hit_press)
+		b.add_theme_stylebox_override("focus", hit_hover)
+		b.pressed.connect(action)
+		b.mouse_entered.connect(func(): set_sword_for_btn.call(b))
+		b.focus_entered.connect(func(): set_sword_for_btn.call(b))
+		sel_holder.add_child(b)
+		return b
+
+	# 1. PLAY (Exact StartButton name for backward compatibility with world.gd!)
+	var play_btn: Button = make_sprite_hitbox.call("StartButton", Vector2(50.0, 7.2), Vector2(260.0, 62.4), func():
 		start_loading_sequence()
 	)
-	center_vbox.add_child(play_btn)
-
-	# 2. CHARACTER SELECTION BUTTON
-	var char_btn = Button.new()
-	char_btn.name = "CharSelectButton"
-	char_btn.custom_minimum_size = Vector2(340, 52)
-	char_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	style_metroidvania_button(char_btn, "CHARACTER SELECTION", 18, false)
-	char_btn.pressed.connect(func():
+	# 2. SKILLS (Nabab Skill Showcase)
+	make_sprite_hitbox.call("CharSelectButton", Vector2(76.0, 80.0), Vector2(213.2, 52.0), func():
 		switch_view("char_select")
 	)
-	center_vbox.add_child(char_btn)
-
-	# 3. OPTIONS BUTTON
-	var opt_btn = Button.new()
-	opt_btn.name = "OptionsButton"
-	opt_btn.custom_minimum_size = Vector2(340, 52)
-	opt_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	style_metroidvania_button(opt_btn, "OPTIONS & REALM SETTINGS", 18, false)
-	opt_btn.pressed.connect(func():
+	# 3. OPTIONS
+	make_sprite_hitbox.call("OptionsButton", Vector2(86.4, 147.6), Vector2(197.6, 52.0), func():
 		switch_view("options")
 	)
-	center_vbox.add_child(opt_btn)
-
-	# 4. QUIT BUTTON
-	var quit_btn = Button.new()
-	quit_btn.name = "QuitButton"
-	quit_btn.custom_minimum_size = Vector2(340, 50)
-	quit_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	style_metroidvania_button(quit_btn, "ABANDON REALM", 17, false)
-	quit_btn.pressed.connect(func():
+	# 4. EXIT
+	make_sprite_hitbox.call("QuitButton", Vector2(133.2, 215.2), Vector2(104.0, 41.6), func():
 		get_tree().quit()
 	)
-	center_vbox.add_child(quit_btn)
+
+	# Selection Sword Sprite pointing to the right of the currently selected box
+	var sword_tex_path := "res://assets/sprites/ui/selection_sword.png"
+	if ResourceLoader.exists(sword_tex_path):
+		var sword_tex := load(sword_tex_path) as Texture2D
+		if sword_tex:
+			sel_sword_sprite = Sprite2D.new()
+			sel_sword_sprite.name = "SelectionSword"
+			sel_sword_sprite.texture = sword_tex
+			sel_sword_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sel_sword_sprite.scale = Vector2(3.8, 3.8)
+			set_sword_for_btn.call(play_btn)
+			sel_sword_sprite.position = sel_sword_target
+			sel_holder.add_child(sel_sword_sprite)
 
 # ================= CHARACTER SELECTION VIEW =================
 func build_char_select_view():
@@ -1122,7 +1059,7 @@ func show_character_status(char_name: String, lore_text: String):
 	if lore_lbl:
 		lore_lbl.text = lore_text
 
-# ================= OPTIONS VIEW =================
+# ================= OPTIONS VIEW (SPRITE MENU) =================
 func build_options_view():
 	options_container = Control.new()
 	options_container.name = "OptionsView"
@@ -1130,202 +1067,104 @@ func build_options_view():
 	options_container.visible = false
 	add_child(options_container)
 
-	var center_panel = PanelContainer.new()
-	center_panel.custom_minimum_size = Vector2(900, 680)
-	center_panel.set_anchors_preset(PRESET_CENTER)
-	center_panel.offset_left = -450
-	center_panel.offset_top = -340
-	center_panel.offset_right = 450
-	center_panel.offset_bottom = 340
-	center_panel.add_theme_stylebox_override("panel", create_stylebox(Color(0.06, 0.04, 0.11, 0.96), Color(0.75, 0.55, 0.28, 0.9), 12, 2))
-	options_container.add_child(center_panel)
+	var opt_holder = Control.new()
+	opt_holder.name = "OptionsMenuHolder"
+	opt_holder.custom_minimum_size = Vector2(480, 480)
+	opt_holder.set_anchors_preset(PRESET_CENTER)
+	opt_holder.offset_left = -240
+	opt_holder.offset_top = -255
+	opt_holder.offset_right = 240
+	opt_holder.offset_bottom = 225
+	options_container.add_child(opt_holder)
 
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_right", 32)
-	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_bottom", 24)
-	center_panel.add_child(margin)
+	var opt_tex_path := "res://assets/sprites/ui/options_menu_sheet.png"
+	if ResourceLoader.exists(opt_tex_path):
+		var opt_tex := load(opt_tex_path) as Texture2D
+		if opt_tex:
+			var opt_spr := Sprite2D.new()
+			opt_spr.name = "OptionsMenuSprite"
+			opt_spr.texture = opt_tex
+			opt_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			opt_spr.position = Vector2(240.0, 240.0)
+			opt_spr.scale = Vector2(7.5, 7.5)
+			opt_holder.add_child(opt_spr)
 
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	margin.add_child(vbox)
+	var hit_empty := StyleBoxEmpty.new()
+	var hit_hover := create_stylebox(Color(0.02, 0.01, 0.05, 0.16), Color(0.05, 0.02, 0.08, 0.95), 0, 3)
+	var hit_press := create_stylebox(Color(0.02, 0.01, 0.05, 0.30), Color(0.02, 0.01, 0.04, 1.0), 0, 4)
 
-	# Header
-	var header = Label.new()
-	header.text = "REALM SETTINGS"
-	if pop_font:
-		header.add_theme_font_override("font", pop_font)
-	header.add_theme_font_size_override("font_size", 36)
-	header.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45, 1.0))
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(header)
+	var set_opt_sword := func(b: Button):
+		opt_sword_target = Vector2(b.position.x + b.size.x + 14.0 + 30.4, b.position.y + b.size.y * 0.5 + 17.1)
 
-	var sep = HSeparator.new()
-	vbox.add_child(sep)
+	var make_opt_hitbox := func(btn_name: String, rect_pos: Vector2, rect_size: Vector2, action: Callable) -> Button:
+		var b := Button.new()
+		b.name = btn_name
+		b.text = ""
+		b.flat = true
+		b.position = rect_pos
+		b.size = rect_size
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.add_theme_stylebox_override("normal", hit_empty)
+		b.add_theme_stylebox_override("hover", hit_hover)
+		b.add_theme_stylebox_override("pressed", hit_press)
+		b.add_theme_stylebox_override("focus", hit_hover)
+		b.pressed.connect(action)
+		b.mouse_entered.connect(func(): set_opt_sword.call(b))
+		b.focus_entered.connect(func(): set_opt_sword.call(b))
+		opt_holder.add_child(b)
+		return b
 
-	# 1. SOUND VOLUME (Decrease & Increase Sound)
-	var sound_title = Label.new()
-	sound_title.text = "🔊  MASTER AUDIO VOLUME"
-	sound_title.add_theme_font_size_override("font_size", 18)
-	sound_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4, 1.0))
-	vbox.add_child(sound_title)
-
-	var sound_hbox = HBoxContainer.new()
-	sound_hbox.add_theme_constant_override("separation", 14)
-	vbox.add_child(sound_hbox)
-
-	var vol_down_btn = Button.new()
-	vol_down_btn.custom_minimum_size = Vector2(65, 42)
-	style_metroidvania_button(vol_down_btn, "[ - ]", 18, false)
-	vol_down_btn.pressed.connect(func():
-		if has_node("/root/SettingsManager"):
-			get_node("/root/SettingsManager").decrease_volume(10.0)
-	)
-	sound_hbox.add_child(vol_down_btn)
-
-	volume_bar = ProgressBar.new()
-	volume_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	volume_bar.custom_minimum_size = Vector2(0, 36)
-	volume_bar.min_value = 0.0
-	volume_bar.max_value = 100.0
-	volume_bar.step = 1.0
-	volume_bar.value = 85.0
-	volume_bar.show_percentage = false
-	sound_hbox.add_child(volume_bar)
-
-	var vol_up_btn = Button.new()
-	vol_up_btn.custom_minimum_size = Vector2(65, 42)
-	style_metroidvania_button(vol_up_btn, "[ + ]", 18, false)
-	vol_up_btn.pressed.connect(func():
-		if has_node("/root/SettingsManager"):
-			get_node("/root/SettingsManager").increase_volume(10.0)
-	)
-	sound_hbox.add_child(vol_up_btn)
-
-	volume_label = Label.new()
-	volume_label.custom_minimum_size = Vector2(85, 0)
-	volume_label.text = "85%"
-	volume_label.add_theme_font_size_override("font_size", 18)
-	volume_label.add_theme_color_override("font_color", Color(1.0, 1.0, 0.85, 1.0))
-	volume_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sound_hbox.add_child(volume_label)
-
-	# 2. RESOLUTION (Decrease & Increase Resolution + Fullscreen)
-	var res_title = Label.new()
-	res_title.text = "🖥  DISPLAY RESOLUTION & SCREEN MODE"
-	res_title.add_theme_font_size_override("font_size", 18)
-	res_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4, 1.0))
-	vbox.add_child(res_title)
-
-	var res_hbox = HBoxContainer.new()
-	res_hbox.add_theme_constant_override("separation", 14)
-	vbox.add_child(res_hbox)
-
-	var res_prev_btn = Button.new()
-	res_prev_btn.custom_minimum_size = Vector2(90, 42)
-	style_metroidvania_button(res_prev_btn, "[ < PREV ]", 15, false)
-	res_prev_btn.pressed.connect(func():
-		if has_node("/root/SettingsManager"):
-			get_node("/root/SettingsManager").prev_resolution()
-	)
-	res_hbox.add_child(res_prev_btn)
-
-	resolution_label = Label.new()
-	resolution_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	resolution_label.text = "1920 x 1080 (FHD)"
-	resolution_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	resolution_label.add_theme_font_size_override("font_size", 18)
-	resolution_label.add_theme_color_override("font_color", Color(1.0, 1.0, 0.85, 1.0))
-	res_hbox.add_child(resolution_label)
-
-	var res_next_btn = Button.new()
-	res_next_btn.custom_minimum_size = Vector2(90, 42)
-	style_metroidvania_button(res_next_btn, "[ NEXT > ]", 15, false)
-	res_next_btn.pressed.connect(func():
-		if has_node("/root/SettingsManager"):
-			get_node("/root/SettingsManager").next_resolution()
-	)
-	res_hbox.add_child(res_next_btn)
-
-	fullscreen_btn = Button.new()
-	fullscreen_btn.custom_minimum_size = Vector2(180, 42)
-	style_metroidvania_button(fullscreen_btn, "FULLSCREEN: OFF", 15, false)
-	fullscreen_btn.pressed.connect(func():
+	# 1. FULLSCREEN (Auto-detect monitor resolution vs half resolution window)
+	opt_fs_btn = make_opt_hitbox.call("FullscreenButton", Vector2(67.5, 45.0), Vector2(352.5, 75.0), func():
 		if has_node("/root/SettingsManager"):
 			get_node("/root/SettingsManager").toggle_fullscreen()
 	)
-	res_hbox.add_child(fullscreen_btn)
-
-	# 3. GRAPHICS QUALITY (High / Normal / Low)
-	var gfx_title = Label.new()
-	gfx_title.text = "✨  GRAPHICS QUALITY & POLISH PRESETS"
-	gfx_title.add_theme_font_size_override("font_size", 18)
-	gfx_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4, 1.0))
-	vbox.add_child(gfx_title)
-
-	var gfx_hbox = HBoxContainer.new()
-	gfx_hbox.add_theme_constant_override("separation", 14)
-	vbox.add_child(gfx_hbox)
-
-	low_btn = Button.new()
-	low_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	low_btn.custom_minimum_size = Vector2(0, 44)
-	style_metroidvania_button(low_btn, "LOW", 16, false)
-	low_btn.pressed.connect(func():
+	# 2. VOLUME (Toggle sound ON / OFF completely)
+	opt_vol_btn = make_opt_hitbox.call("VolumeButton", Vector2(82.5, 135.0), Vector2(307.5, 90.0), func():
 		if has_node("/root/SettingsManager"):
-			get_node("/root/SettingsManager").set_graphics_quality("low")
+			get_node("/root/SettingsManager").toggle_sound()
 	)
-	gfx_hbox.add_child(low_btn)
-
-	normal_btn = Button.new()
-	normal_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	normal_btn.custom_minimum_size = Vector2(0, 44)
-	style_metroidvania_button(normal_btn, "NORMAL", 16, false)
-	normal_btn.pressed.connect(func():
-		if has_node("/root/SettingsManager"):
-			get_node("/root/SettingsManager").set_graphics_quality("normal")
-	)
-	gfx_hbox.add_child(normal_btn)
-
-	high_btn = Button.new()
-	high_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	high_btn.custom_minimum_size = Vector2(0, 44)
-	style_metroidvania_button(high_btn, "HIGH", 16, true)
-	high_btn.pressed.connect(func():
+	# 3. GRAPHICS MAX
+	opt_max_btn = make_opt_hitbox.call("GraphicsMaxButton", Vector2(37.5, 300.0), Vector2(202.5, 75.0), func():
 		if has_node("/root/SettingsManager"):
 			get_node("/root/SettingsManager").set_graphics_quality("high")
 	)
-	gfx_hbox.add_child(high_btn)
-
-	# Graphics Polish Description Card
-	var gfx_card = PanelContainer.new()
-	gfx_card.custom_minimum_size = Vector2(0, 110)
-	gfx_card.add_theme_stylebox_override("panel", create_stylebox(Color(0.04, 0.03, 0.07, 0.9), Color(0.5, 0.35, 0.7, 0.6), 8, 1))
-	vbox.add_child(gfx_card)
-
-	var gfx_margin = MarginContainer.new()
-	gfx_margin.add_theme_constant_override("margin_left", 14)
-	gfx_margin.add_theme_constant_override("margin_right", 14)
-	gfx_margin.add_theme_constant_override("margin_top", 10)
-	gfx_margin.add_theme_constant_override("margin_bottom", 10)
-	gfx_card.add_child(gfx_margin)
-
-	graphics_desc_label = Label.new()
-	graphics_desc_label.text = "Full effects — flames, embers, glow. Maximum polish."
-	graphics_desc_label.add_theme_font_size_override("font_size", 14)
-	graphics_desc_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.7, 0.95))
-	gfx_margin.add_child(graphics_desc_label)
-
-	# Back Button
-	var back_btn = Button.new()
-	back_btn.custom_minimum_size = Vector2(240, 48)
-	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	style_metroidvania_button(back_btn, "BACK TO MAIN MENU", 17, false)
-	back_btn.pressed.connect(func():
+	# 4. GRAPHICS LOW
+	opt_low_btn = make_opt_hitbox.call("GraphicsLowButton", Vector2(240.0, 300.0), Vector2(210.0, 75.0), func():
+		if has_node("/root/SettingsManager"):
+			get_node("/root/SettingsManager").set_graphics_quality("low")
+	)
+	# 5. EXIT (Back to Main Menu)
+	make_opt_hitbox.call("OptionsExitButton", Vector2(112.5, 382.5), Vector2(270.0, 75.0), func():
 		switch_view("main")
 	)
-	vbox.add_child(back_btn)
+
+	# Selection Sword pointing to the right of the currently selected options box
+	var sword_tex_path := "res://assets/sprites/ui/selection_sword.png"
+	if ResourceLoader.exists(sword_tex_path):
+		var sword_tex := load(sword_tex_path) as Texture2D
+		if sword_tex:
+			opt_sword_sprite = Sprite2D.new()
+			opt_sword_sprite.name = "OptionsSelectionSword"
+			opt_sword_sprite.texture = sword_tex
+			opt_sword_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			opt_sword_sprite.scale = Vector2(3.8, 3.8)
+			set_opt_sword.call(opt_fs_btn)
+			opt_sword_sprite.position = opt_sword_target
+			opt_holder.add_child(opt_sword_sprite)
+
+	# Minimal live state readout below the sprite
+	opt_status_label = Label.new()
+	opt_status_label.name = "OptionsStatusLabel"
+	opt_status_label.position = Vector2(-60.0, 488.0)
+	opt_status_label.size = Vector2(600.0, 32.0)
+	if pop_font:
+		opt_status_label.add_theme_font_override("font", pop_font)
+	opt_status_label.add_theme_font_size_override("font_size", 15)
+	opt_status_label.add_theme_color_override("font_color", Color(0.82, 0.78, 0.90, 0.92))
+	opt_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	opt_status_label.text = "FULLSCREEN: OFF   |   SOUND: ON   |   GRAPHICS: MAX"
+	opt_holder.add_child(opt_status_label)
 
 # ================= VIEW SWITCHER =================
 func switch_view(view_name: String):
@@ -1356,28 +1195,39 @@ func switch_view(view_name: String):
 		update_options_ui()
 
 # ================= OPTIONS EVENT HANDLERS =================
-func _on_settings_volume_changed(val: float):
-	if volume_bar:
-		volume_bar.value = val
-	if volume_label:
-		volume_label.text = str(int(val)) + "%"
+func _on_settings_volume_changed(_val: float):
+	_refresh_options_status()
 
-func _on_settings_res_changed(res: Vector2i, is_fs: bool):
-	if resolution_label:
-		resolution_label.text = str(res.x) + " x " + str(res.y)
-	if fullscreen_btn:
-		fullscreen_btn.text = "FULLSCREEN: " + ("ON" if is_fs else "OFF")
+func _on_settings_res_changed(_res: Vector2i, _is_fs: bool):
+	_refresh_options_status()
 
 func _on_settings_graphics_changed(q: String):
 	update_graphics_buttons_ui(q)
+	_refresh_options_status()
+
+func _refresh_options_status():
+	if not is_inside_tree() or not has_node("/root/SettingsManager"):
+		return
+	var sm = get_node("/root/SettingsManager")
+	var fs_txt := "ON" if sm.is_fullscreen else "OFF"
+	var snd_txt := "ON" if sm.master_volume > 0.0 else "OFF"
+	var gfx_txt := "MAX" if sm.graphics_quality != "low" else "LOW"
+	if opt_status_label:
+		opt_status_label.text = "FULLSCREEN: %s   |   SOUND: %s   |   GRAPHICS: %s" % [fs_txt, snd_txt, gfx_txt]
+
+	var active_box := create_stylebox(Color(0.02, 0.01, 0.05, 0.22), Color(0.04, 0.02, 0.08, 0.95), 0, 3)
+	var inactive_box := StyleBoxEmpty.new()
+	if opt_max_btn:
+		opt_max_btn.add_theme_stylebox_override("normal", active_box if sm.graphics_quality != "low" else inactive_box)
+	if opt_low_btn:
+		opt_low_btn.add_theme_stylebox_override("normal", active_box if sm.graphics_quality == "low" else inactive_box)
 
 func update_options_ui():
 	if not is_inside_tree() or not has_node("/root/SettingsManager"):
 		return
 	var sm = get_node("/root/SettingsManager")
-	_on_settings_volume_changed(sm.master_volume)
-	_on_settings_res_changed(sm.RESOLUTIONS[clamp(sm.resolution_index, 0, sm.RESOLUTIONS.size() - 1)], sm.is_fullscreen)
 	update_graphics_buttons_ui(sm.graphics_quality)
+	_refresh_options_status()
 
 func update_graphics_buttons_ui(quality: String):
 	if low_btn:
@@ -1408,28 +1258,6 @@ func update_graphics_buttons_ui(quality: String):
 		else: # low
 			ember_particles.amount = 8
 			ember_particles.visible = false
-
-	if w2_spores:
-		if quality == "high":
-			w2_spores.amount = 45
-			w2_spores.visible = true
-		elif quality == "normal":
-			w2_spores.amount = 20
-			w2_spores.visible = true
-		else: # low
-			w2_spores.amount = 5
-			w2_spores.visible = false
-
-	if w2_leaves:
-		if quality == "high":
-			w2_leaves.amount = 22
-			w2_leaves.visible = true
-		elif quality == "normal":
-			w2_leaves.amount = 10
-			w2_leaves.visible = true
-		else: # low
-			w2_leaves.amount = 4
-			w2_leaves.visible = false
 
 	if graphics_desc_label:
 		if quality == "high":

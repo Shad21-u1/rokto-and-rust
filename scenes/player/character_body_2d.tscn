@@ -324,7 +324,7 @@ animations = [{
 }],
 "loop": true,
 "name": &"walk",
-"speed": 10.0
+"speed": 8.5
 }, {
 "frames": [{
 "duration": 1.0,
@@ -341,7 +341,7 @@ animations = [{
 }],
 "loop": true,
 "name": &"sprint",
-"speed": 13.0
+"speed": 10.5
 }, {
 "frames": [{
 "duration": 1.0,
@@ -364,7 +364,7 @@ animations = [{
 }],
 "loop": false,
 "name": &"sword",
-"speed": 13.0
+"speed": 12.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -381,7 +381,7 @@ animations = [{
 }],
 "loop": true,
 "name": &"idle",
-"speed": 8.0
+"speed": 7.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -431,7 +431,7 @@ animations = [{
 }],
 "loop": false,
 "name": &"mech arm_1",
-"speed": 14.0
+"speed": 13.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -445,7 +445,7 @@ animations = [{
 }],
 "loop": false,
 "name": &"hurt",
-"speed": 10.0
+"speed": 9.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -491,7 +491,7 @@ animations = [{
 }],
 "loop": false,
 "name": &"dodge",
-"speed": 15.0
+"speed": 13.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -508,16 +508,10 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": SubResource("AtlasTexture_r7_4")
-}, {
-"duration": 1.0,
-"texture": SubResource("AtlasTexture_r7_5")
-}, {
-"duration": 1.0,
-"texture": SubResource("AtlasTexture_r7_6")
 }],
 "loop": false,
 "name": &"wall_dash",
-"speed": 13.0
+"speed": 11.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -534,7 +528,7 @@ animations = [{
 }],
 "loop": true,
 "name": &"wall_slide",
-"speed": 8.0
+"speed": 7.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -551,13 +545,10 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": SubResource("AtlasTexture_r9_4")
-}, {
-"duration": 1.0,
-"texture": SubResource("AtlasTexture_r9_5")
 }],
 "loop": false,
 "name": &"dead",
-"speed": 9.0
+"speed": 8.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -580,7 +571,7 @@ animations = [{
 }],
 "loop": false,
 "name": &"teleport",
-"speed": 11.0
+"speed": 10.0
 }, {
 "frames": [{
 "duration": 1.0,
@@ -612,7 +603,7 @@ animations = [{
 }],
 "loop": false,
 "name": &"parry",
-"speed": 14.0
+"speed": 13.0
 }]
 
 [sub_resource type="CapsuleShape2D" id="CapsuleShape2D_polby"]

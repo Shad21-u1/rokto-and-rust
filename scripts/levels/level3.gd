@@ -40,7 +40,7 @@ var spike_cooldown: float = 0.0
 var torch_world_positions: Array[Vector2] = []
 var chest_sprite: AnimatedSprite2D = null
 
-const GAMEPLAY_ZOOM := Vector2(3.0, 3.0)
+const GAMEPLAY_ZOOM := Vector2(4.3, 4.3)
 const RV_SPRITES := "res://assets/sprites/ruin_valley/"
 
 # Tile atlas coordinates in res://assets/tilesets/dungeon_tileset.tres (source 0)
@@ -74,7 +74,7 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 
-	print("[Level3] Initializing Ruin-Valley-inspired Castle Dungeon (3.0x zoom, zero-flicker lighting)...")
+	print("[Level3] Initializing Ruin-Valley-inspired Castle Dungeon (4.3x zoom, zero-flicker lighting)...")
 	if camera:
 		camera.zoom = GAMEPLAY_ZOOM
 		camera.make_current()
