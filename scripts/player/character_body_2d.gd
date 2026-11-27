@@ -73,7 +73,7 @@ var shockwave_radius: float = 16.0
 var shockwave_alpha: float = 1.0
 var shockwave_center: Vector2 = Vector2.ZERO
 
-@export var use_flat_ground_clamp: bool = true
+@export var use_flat_ground_clamp: bool = false
 @export var wall_jump_enabled: bool = false
 
 var wall_coyote_timer: float = 0.0
