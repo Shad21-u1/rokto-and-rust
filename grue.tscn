@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://dfgrue002npc"]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/enemies/grue.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://assets/sprites/enemies/Grue.png" id="2_grue"]

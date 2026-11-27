@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://c6v2n9boss01"]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/bosses/boss.gd" id="1_boss"]
 [ext_resource type="Texture2D" uid="uid://dwxxrf2ugek8x" path="res://assets/sprites/bosses/andromalius-57x88.png" id="2_tex"]

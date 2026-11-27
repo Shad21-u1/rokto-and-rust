@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://wha4nto8noqx"]
+[gd_scene format=3]
 
 [ext_resource type="Script" uid="uid://dkvd64atgy27a" path="res://scripts/npcs/grimreaper.gd" id="1_g6cg8"]
 [ext_resource type="Texture2D" uid="uid://cs0lvtxjl6x6h" path="res://assets/sprites/npcs/black_death.png" id="1_jkerg"]

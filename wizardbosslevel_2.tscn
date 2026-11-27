@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://c8qv4y2x1nanp"]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/bosses/wizardbosslevel_2.gd" id="1_script"]
 [ext_resource type="Texture2D" uid="uid://bopg1kb2il64t" path="res://assets/sprites/bosses/mage-2-122x110.png" id="2_m2tex"]

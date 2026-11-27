@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://bqi5645mcg53w"]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/bosses/darksaber.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://assets/sprites/bosses/darksaber_sheet.png" id="2_sheet"]

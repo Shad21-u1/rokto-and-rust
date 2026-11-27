@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://c3b3hh2ftumly"]
+[gd_scene format=3]
 
 [ext_resource type="Script" uid="uid://chhpbjfrqb4fv" path="res://scripts/player/character_body_2d.gd" id="1_ij6vw"]
 [ext_resource type="Texture2D" uid="uid://leecej0prk7u" path="res://assets/sprites/player/nabab_master_sheet_pixel.png" id="2_master"]

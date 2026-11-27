@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://cviekavqg8su"]
+[gd_scene format=3]
 
 [ext_resource type="Script" uid="uid://x7rpdkcvfp1t" path="res://scripts/levels/world.gd" id="1_world"]
 [ext_resource type="PackedScene" uid="uid://c3b3hh2ftumly" path="res://scenes/player/character_body_2d.tscn" id="2_player"]
