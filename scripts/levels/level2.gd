@@ -24,7 +24,10 @@ extends Node2D
 @onready var boss_hp_bar = get_node_or_null("CANVASSES/Canvas/HUDSYSTEMPROTOTYPE/BOSSHEALTH/BOSSHEALTH")
 @onready var status_banner = get_node_or_null("CANVASSES/Canvas/status")
 
+const NababHudBarScript = preload("res://scripts/ui/nabab_hud_bar.gd")
+
 var heart_icons: Array = []
+var nabab_hud_bar: Control = null
 var heart_full_tex: Texture2D = null
 var heart_empty_tex: Texture2D = null
 
@@ -426,52 +429,22 @@ func finish_custom_dialogue():
 			custom_dialogue_callback.call()
 
 func _setup_heart_hud():
-	heart_full_tex = load("res://assets/sprites/ui/heart_full.png")
-	heart_empty_tex = load("res://assets/sprites/ui/heart_empty.png")
-	
-	var health_container = get_node_or_null("Canvas/HUDSYSTEMPROTOTYPE/HEALTH")
-	if health_container == null:
-		health_container = find_child("HEALTH", true, false)
-	
-	if health_container:
-		var old_bar = health_container.get_node_or_null("HEALTHBar")
-		if old_bar:
-			old_bar.visible = false
-		
-		var h_box = health_container.get_node_or_null("HeartContainer")
-		if h_box == null:
-			h_box = HBoxContainer.new()
-			h_box.name = "HeartContainer"
-			h_box.add_theme_constant_override("separation", 6)
-			health_container.add_child(h_box)
-			
-			for i in range(5):
-				var h_rect = TextureRect.new()
-				h_rect.name = "Heart_%d" % i
-				h_rect.custom_minimum_size = Vector2(28, 28)
-				h_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				h_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				h_rect.texture = heart_full_tex
-				h_box.add_child(h_rect)
-		
-		heart_icons.clear()
-		for child in h_box.get_children():
-			if child is TextureRect:
-				heart_icons.append(child)
+	var hud_root := find_child("HUDSYSTEMPROTOTYPE", true, false) as Control
+	if hud_root:
+		nabab_hud_bar = NababHudBarScript.attach_to_hud(hud_root, Vector2(22.0, 16.0), Vector2(8.5, 8.0))
 
 func _update_heart_hud(current_hp: float):
-	if heart_icons.is_empty():
+	if not nabab_hud_bar:
 		_setup_heart_hud()
-	for i in range(heart_icons.size()):
-		if i < int(round(current_hp)):
-			heart_icons[i].texture = heart_full_tex
-		else:
-			heart_icons[i].texture = heart_empty_tex
+	if nabab_hud_bar:
+		var max_hp := float(player.MAX_HEALTH) if (player and "MAX_HEALTH" in player) else 5.0
+		nabab_hud_bar.set_health(current_hp, max_hp)
 
-func _on_player_health_changed(hp, _max_hp):
-	_update_heart_hud(hp)
-	if player_hp_text:
-		player_hp_text.text = "NABAB AKA N'"
+func _on_player_health_changed(hp, max_hp):
+	if not nabab_hud_bar:
+		_setup_heart_hud()
+	if nabab_hud_bar:
+		nabab_hud_bar.set_health(hp, max_hp)
 
 func _on_boss_health_changed(hp, max_hp):
 	if boss_hp_bar:

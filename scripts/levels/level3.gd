@@ -23,9 +23,12 @@ extends Node2D
 @onready var mini_boss: Area2D = get_node_or_null("PLACEHOLDERS/Placeholder_MiniBoss")
 @onready var main_boss: Area2D = get_node_or_null("PLACEHOLDERS/Placeholder_Boss")
 
+const NababHudBarScript = preload("res://scripts/ui/nabab_hud_bar.gd")
+
 var heart_icons: Array = []
 var heart_full_tex: Texture2D = null
 var heart_empty_tex: Texture2D = null
+var nabab_hud_bar: Control = null
 
 var has_key: bool = false
 var chest_opened: bool = false
@@ -673,37 +676,12 @@ func _place_hanging_cage(x: int, y: int) -> void:
 	bg_tiles.set_cell(Vector2i(x, y + 3), 0, BG_CAGE_BOT)
 
 func _setup_hud_hearts() -> void:
-	if ResourceLoader.exists("res://assets/sprites/ui/heart_full.png"):
-		heart_full_tex = load("res://assets/sprites/ui/heart_full.png")
-	if ResourceLoader.exists("res://assets/sprites/ui/heart_empty.png"):
-		heart_empty_tex = load("res://assets/sprites/ui/heart_empty.png")
+	var hud_root := get_node_or_null("CANVASSES/Canvas/HUDSYSTEMPROTOTYPE") as Control
+	if hud_root:
+		nabab_hud_bar = NababHudBarScript.attach_to_hud(hud_root, Vector2(22.0, 16.0), Vector2(8.5, 8.0))
+		if nabab_hud_bar and player and "current_health" in player and "MAX_HEALTH" in player:
+			nabab_hud_bar.set_health(player.current_health, player.MAX_HEALTH)
 
-	var health_container = get_node_or_null("CANVASSES/Canvas/HUDSYSTEMPROTOTYPE/HEALTH")
-	if not health_container:
-		return
-
-	for c in health_container.get_children():
-		if c.name.begins_with("HeartIcon_"):
-			c.queue_free()
-	heart_icons.clear()
-
-	var max_hearts = 5
-	if player and "MAX_HEALTH" in player:
-		max_hearts = int(player.MAX_HEALTH)
-
-	for i in range(max_hearts):
-		var tr = TextureRect.new()
-		tr.name = "HeartIcon_" + str(i + 1)
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.custom_minimum_size = Vector2(26, 26)
-		tr.texture = heart_full_tex
-		health_container.add_child(tr)
-		heart_icons.append(tr)
-
-func _on_player_health_changed(new_hp: float, _max_hp: float) -> void:
-	var hp_int = int(clamp(round(new_hp), 0, heart_icons.size()))
-	for i in range(heart_icons.size()):
-		var tr = heart_icons[i] as TextureRect
-		if tr:
-			tr.texture = heart_full_tex if i < hp_int else heart_empty_tex
+func _on_player_health_changed(new_hp: float, max_hp: float) -> void:
+	if nabab_hud_bar:
+		nabab_hud_bar.set_health(new_hp, max_hp)
