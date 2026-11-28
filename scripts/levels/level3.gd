@@ -182,8 +182,11 @@ func _update_lighting_shader() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	if boss_defeated and event is InputEventKey and event.pressed and not event.echo() and event.keycode == KEY_R:
-		get_tree().reload_current_scene()
+	if boss_defeated and event is InputEventKey and event.pressed and not event.echo():
+		if event.keycode == KEY_R:
+			get_tree().reload_current_scene()
+		elif event.keycode == KEY_M and ResourceLoader.exists("res://scenes/ui/main_menu.tscn"):
+			get_tree().change_scene_to_file("res://scenes/ui/main_menu.tscn")
 
 func _check_zone_triggers() -> void:
 	var px: float = player.global_position.x

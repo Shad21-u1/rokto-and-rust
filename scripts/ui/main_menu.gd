@@ -2,7 +2,13 @@ extends Control
 
 signal play_game
 
+@export var standalone_menu: bool = false
+@export_file("*.tscn") var launch_target_scene: String = "res://scenes/levels/level3.tscn"
+
 @onready var backdrop = get_node_or_null("Backdrop")
+@onready var menu_music: AudioStreamPlayer = get_node_or_null("MainMenuMusic")
+
+const LOADING_DURATION: float = 1.8
 
 var current_view: String = "main" # "main", "char_select", "options"
 
@@ -61,10 +67,11 @@ var loading_timer: float = 0.0
 var loading_callback: Callable = Callable()
 var loading_dots_timer: float = 0.0
 var loading_tips: Array = [
-	"TIP: Unleash Nobab's Mech Arm Overdrive [T / K] to trigger a ground slam shockwave.",
+	"TIP: Hold toward a wall and press [SPACE / W] to wall-climb up the Castle Dungeon shafts.",
+	"TIP: Unleash Nabab's Mech Arm Overdrive [T / K] to trigger a ground slam shockwave.",
 	"TIP: Timing your Shadow Phase Dodge [SHIFT / M / C] grants complete invulnerability frames.",
-	"TIP: Speak with The Wise One across the dunes before daring to face ALLMIND.",
-	"TIP: Slay the abominations of the Chrono Spire to reconstruct your shattered timeline."
+	"TIP: Seize the Royal Key from the Top-Left Vault to unlock the Pyramid Gate.",
+	"TIP: Slay the Skeleton Guard in the East Keep to drop the Skull Gate into the Overlord's Colosseum."
 ]
 
 var pop_font: Font = null
@@ -82,6 +89,9 @@ var opt_low_btn: Button = null
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	pop_font = load("res://assets/fonts/CinzelDecorative-Bold.ttf")
+
+	if menu_music and menu_music.stream is AudioStreamMP3:
+		menu_music.stream.loop = true
 
 	build_metroidvania_ui()
 	switch_view("main")
@@ -110,7 +120,7 @@ func _process(delta: float):
 
 	if is_loading:
 		loading_timer += delta
-		var p_ratio = clampf(loading_timer / 0.5, 0.0, 1.0)
+		var p_ratio = clampf(loading_timer / LOADING_DURATION, 0.0, 1.0)
 		var curved_p = ease(p_ratio, -1.5) * 100.0
 		loading_progress = clampf(curved_p, 0.0, 100.0)
 
@@ -127,7 +137,7 @@ func _process(delta: float):
 		if loading_subtitle:
 			loading_subtitle.text = "SYNCHRONIZING TIMELINE" + dots
 
-		if loading_progress >= 100.0 and loading_timer >= 0.5:
+		if loading_progress >= 100.0 and loading_timer >= LOADING_DURATION:
 			finish_loading_sequence()
 		return
 
@@ -588,6 +598,10 @@ func start_loading_sequence(on_complete: Callable = Callable()):
 		var in_tween = create_tween()
 		in_tween.tween_property(loading_container, "modulate:a", 1.0, 0.25)
 
+	if menu_music and menu_music.playing:
+		var m_tw = create_tween()
+		m_tw.tween_property(menu_music, "volume_db", -36.0, LOADING_DURATION * 0.85)
+
 	if loading_nobab_sprite and loading_nobab_sprite.sprite_frames:
 		if loading_nobab_sprite.sprite_frames.has_animation("sprint"):
 			loading_nobab_sprite.play("sprint")
@@ -601,6 +615,12 @@ func finish_loading_sequence():
 	if loading_container:
 		out_tween.tween_property(loading_container, "modulate:a", 0.0, 0.2)
 	out_tween.finished.connect(func():
+		if standalone_menu or not play_game.has_connections():
+			if menu_music and menu_music.playing:
+				menu_music.stop()
+			if ResourceLoader.exists(launch_target_scene):
+				get_tree().change_scene_to_file(launch_target_scene)
+				return
 		if loading_container:
 			loading_container.visible = false
 		visible = false
@@ -608,6 +628,17 @@ func finish_loading_sequence():
 		if loading_callback.is_valid():
 			loading_callback.call()
 	)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not standalone_menu or is_loading:
+		return
+	if event is InputEventKey and event.pressed and not event.echo():
+		if current_view == "main" and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			start_loading_sequence()
+			get_viewport().set_input_as_handled()
+		elif current_view != "main" and event.keycode == KEY_ESCAPE:
+			switch_view("main")
+			get_viewport().set_input_as_handled()
 
 func build_main_view():
 	# Hide or reuse existing CenterBox if present
