@@ -204,6 +204,10 @@ func _start_telegraph_dash(target_x: float) -> void:
 	is_telegraphing = true
 	dash_dir = 1.0 if target_x >= global_position.x else -1.0
 	_set_facing(dash_dir)
+	if enemy_type in ["skeleton_guard", "boss_overlord"]:
+		var sfx := get_node_or_null("/root/SfxSynth")
+		if sfx and sfx.has_method("play"):
+			sfx.play("boss_telegraph", -6.0)
 	if anim_sprite:
 		anim_sprite.modulate = Color(1.75, 1.35, 0.65, 1.0)
 		if anim_sprite.sprite_frames.has_animation("attack"):
@@ -233,6 +237,8 @@ func take_damage(amount: float = 35.0) -> void:
 		hp_bar_bg.visible = true
 		hp_bar_fill.size.x = 34.0 * clampf(current_health / maxf(1.0, max_health), 0.0, 1.0)
 
+	_spawn_damage_popup(amount)
+
 	if anim_sprite:
 		var tw := create_tween()
 		anim_sprite.modulate = Color(2.6, 2.6, 2.6, 1.0)
@@ -242,10 +248,30 @@ func take_damage(amount: float = 35.0) -> void:
 	if current_health <= 0.0:
 		_die()
 
+func _spawn_damage_popup(amount: float) -> void:
+	var pop := Label.new()
+	pop.text = "-%d" % int(round(amount)) + ("!" if amount >= 50.0 else "")
+	pop.z_index = 40
+	pop.position = global_position + Vector2(randf_range(-10.0, 10.0) - 18.0, -34.0 if is_main_boss else -22.0)
+	pop.add_theme_font_size_override("font_size", 14 if amount >= 50.0 else 11)
+	pop.add_theme_color_override("font_color", Color(1.0, 0.35, 0.78, 1.0) if amount >= 50.0 else Color(1.0, 0.92, 0.45, 1.0))
+	pop.add_theme_color_override("font_shadow_color", Color(0.05, 0.02, 0.08, 0.95))
+	pop.add_theme_constant_override("shadow_offset_x", 1)
+	pop.add_theme_constant_override("shadow_offset_y", 1)
+	get_parent().add_child(pop)
+	var tw := pop.create_tween()
+	tw.tween_property(pop, "position:y", pop.position.y - 24.0, 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(pop, "modulate:a", 0.0, 0.48).set_delay(0.18)
+	tw.finished.connect(pop.queue_free)
+
 func _die() -> void:
 	is_dead = true
 	monitoring = false
 	set_deferred("monitorable", false)
+	if is_main_boss:
+		var sfx := get_node_or_null("/root/SfxSynth")
+		if sfx and sfx.has_method("play"):
+			sfx.play("boss_defeat", -2.0)
 	emit_signal("defeated", self)
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2(1.25, 0.2), 0.25)

@@ -632,7 +632,7 @@ func finish_loading_sequence():
 func _unhandled_input(event: InputEvent) -> void:
 	if not standalone_menu or is_loading:
 		return
-	if event is InputEventKey and event.pressed and not event.echo():
+	if event is InputEventKey and event.pressed and not event.is_echo():
 		if current_view == "main" and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 			start_loading_sequence()
 			get_viewport().set_input_as_handled()
@@ -751,8 +751,18 @@ func build_main_view():
 		b.add_theme_stylebox_override("hover", hit_hover)
 		b.add_theme_stylebox_override("pressed", hit_press)
 		b.add_theme_stylebox_override("focus", hit_hover)
-		b.pressed.connect(action)
-		b.mouse_entered.connect(func(): set_sword_for_btn.call(b))
+		b.pressed.connect(func():
+			var sfx := get_node_or_null("/root/SfxSynth")
+			if sfx and sfx.has_method("play"):
+				sfx.play("menu_confirm", -4.0)
+			action.call()
+		)
+		b.mouse_entered.connect(func():
+			set_sword_for_btn.call(b)
+			var sfx := get_node_or_null("/root/SfxSynth")
+			if sfx and sfx.has_method("play"):
+				sfx.play("menu_move", -7.0)
+		)
 		b.focus_entered.connect(func(): set_sword_for_btn.call(b))
 		sel_holder.add_child(b)
 		return b

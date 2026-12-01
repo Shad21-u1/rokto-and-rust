@@ -24,21 +24,31 @@ extends Node2D
 @onready var main_boss: Area2D = get_node_or_null("PLACEHOLDERS/Placeholder_Boss")
 
 const NababHudBarScript = preload("res://scripts/ui/nabab_hud_bar.gd")
+const TypewriterDialogueScript = preload("res://scripts/ui/typewriter_dialogue.gd")
 
 var heart_icons: Array = []
 var heart_full_tex: Texture2D = null
 var heart_empty_tex: Texture2D = null
 var nabab_hud_bar: Control = null
+var dialogue_ui: CanvasLayer = null
+var boss_music: AudioStreamPlayer = null
 
 var has_key: bool = false
 var chest_opened: bool = false
 var gate1_opened: bool = false
+var mini_boss_intro_done: bool = false
 var mini_boss_defeated: bool = false
 var gate2_opened: bool = false
 var boss_defeated: bool = false
 var boss_fight_started: bool = false
+var boss_phase2_triggered: bool = false
+var teleporter_unlocked: bool = false
 var current_checkpoint: Vector2 = Vector2(96, 928)
 var spike_cooldown: float = 0.0
+
+var lore_spots: Array = []
+var teleporter_spots: Array = []
+var interact_prompt: Label = null
 
 var torch_world_positions: Array[Vector2] = []
 var chest_sprite: AnimatedSprite2D = null
@@ -90,11 +100,151 @@ func _ready() -> void:
 		camera.limit_bottom = 1040
 
 	_setup_hud_hearts()
+	_setup_dialogue_and_audio()
+	_setup_dead_cells_features()
 	_connect_gameplay()
 	_update_objective("FIND THE KEY IN THE TOP-LEFT VAULT  |  HOLD TOWARD WALL + SPACE TO CLIMB")
 
 	if bg_music and not bg_music.playing:
+		if bg_music.stream is AudioStreamMP3:
+			bg_music.stream.loop = true
 		bg_music.play()
+
+func _setup_dialogue_and_audio() -> void:
+	dialogue_ui = TypewriterDialogueScript.new()
+	add_child(dialogue_ui)
+
+	if ResourceLoader.exists("res://assets/audio/music/Heroic Demise (New).mp3"):
+		boss_music = AudioStreamPlayer.new()
+		boss_music.name = "BossBattleMusic"
+		boss_music.stream = load("res://assets/audio/music/Heroic Demise (New).mp3")
+		if boss_music.stream is AudioStreamMP3:
+			boss_music.stream.loop = true
+		boss_music.volume_db = -30.0
+		add_child(boss_music)
+
+func _crossfade_to_boss_music() -> void:
+	if bg_music and bg_music.playing:
+		var tw_out := create_tween()
+		tw_out.tween_property(bg_music, "volume_db", -38.0, 0.8)
+		tw_out.finished.connect(func():
+			if is_instance_valid(bg_music):
+				bg_music.stop()
+		)
+	if boss_music and not boss_music.playing:
+		boss_music.volume_db = -24.0
+		boss_music.play()
+		var tw_in := create_tween()
+		tw_in.tween_property(boss_music, "volume_db", -4.0, 1.0)
+
+func _play_sfx(sfx_name: String, vol: float = -4.0) -> void:
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		sfx.play(sfx_name, vol)
+
+func _run_boss_dialogue(lines: Array, on_done: Callable) -> void:
+	if not dialogue_ui:
+		on_done.call()
+		return
+	if player and player.has_method("lock_controls"):
+		player.lock_controls()
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(e):
+			e.set("active", false)
+	var cb: Array = []
+	cb.append(func():
+		if player and player.has_method("unlock_controls"):
+			player.unlock_controls()
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(e) and e != mini_boss:
+				e.set("active", true)
+		on_done.call()
+	)
+	dialogue_ui.dialogue_finished.connect(cb[0], CONNECT_ONE_SHOT)
+	dialogue_ui.start_dialogue(lines)
+
+func _setup_dead_cells_features() -> void:
+	lore_spots.clear()
+	teleporter_spots.clear()
+
+	# 1. Lore Examinable Tablets (Undertale-style inscriptions inside Dead Cells alcoves)
+	lore_spots.append({
+		"pos": Vector2(112, 240),
+		"lines": [
+			{"speaker": "ROYAL INSCRIPTION I", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'By decree of the Obsidian Court: Vanguard Nabab's arm was shattered at the Spire.'"},
+			{"speaker": "ROYAL INSCRIPTION I", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Cast his body into the Sunken Crypt, and seal the Royal Key behind iron.'"}
+		]
+	})
+	lore_spots.append({
+		"pos": Vector2(1728, 352),
+		"lines": [
+			{"speaker": "ROYAL INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Lord Vaelen forged the Chrono Seal with stolen blood. The Skeleton Guard holds the Skull Gate.'"},
+			{"speaker": "ROYAL INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Only when the Castle Overlord falls will the upper ramparts open.'"}
+		]
+	})
+
+	# 2. Teleporter Runes (Dead Cells fast-travel loop between Entry Parapet and East Keep)
+	teleporter_spots.append({"pos": Vector2(688, 672), "label": "PARAPET RUNE"})
+	teleporter_spots.append({"pos": Vector2(2160, 272), "label": "KEEP RUNE"})
+
+	var tex_bg: Texture2D = load(RV_SPRITES + "ts_dungeon_bg.png") if ResourceLoader.exists(RV_SPRITES + "ts_dungeon_bg.png") else null
+	for lr in lore_spots:
+		var marker := Node2D.new()
+		marker.position = lr["pos"]
+		marker.z_index = -1
+		if tex_bg:
+			var at := AtlasTexture.new()
+			at.atlas = tex_bg
+			at.region = Rect2(0, 144, 32, 48)
+			var sp := Sprite2D.new()
+			sp.texture = at
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sp.modulate = Color(1.1, 0.95, 1.3)
+			marker.add_child(sp)
+		add_child(marker)
+
+	for tp in teleporter_spots:
+		var rune := Node2D.new()
+		rune.position = tp["pos"]
+		rune.z_index = -1
+		var gem := ColorRect.new()
+		gem.size = Vector2(14, 24)
+		gem.position = Vector2(-7, -12)
+		gem.color = Color(0.28, 0.92, 1.0, 0.85)
+		rune.add_child(gem)
+		var ring := ColorRect.new()
+		ring.size = Vector2(22, 4)
+		ring.position = Vector2(-11, 12)
+		ring.color = Color(0.65, 0.35, 1.0, 0.95)
+		rune.add_child(ring)
+		add_child(rune)
+
+	interact_prompt = Label.new()
+	interact_prompt.visible = false
+	interact_prompt.z_index = 45
+	interact_prompt.add_theme_font_size_override("font_size", 10)
+	interact_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.55, 1.0))
+	interact_prompt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
+	interact_prompt.add_theme_constant_override("shadow_offset_x", 1)
+	interact_prompt.add_theme_constant_override("shadow_offset_y", 1)
+	add_child(interact_prompt)
+
+func _update_interact_prompt() -> void:
+	if not interact_prompt or not player or not is_instance_valid(player):
+		return
+	for lr in lore_spots:
+		if player.global_position.distance_to(lr["pos"]) < 52.0:
+			interact_prompt.text = "[E] EXAMINE LORE"
+			interact_prompt.position = lr["pos"] + Vector2(-46, -38)
+			interact_prompt.visible = true
+			return
+	for tp in teleporter_spots:
+		if player.global_position.distance_to(tp["pos"]) < 54.0:
+			interact_prompt.text = "[F] TELEPORT" if teleporter_unlocked else "RUNE LOCKED (REACH KEEP)"
+			interact_prompt.position = tp["pos"] + Vector2(-46, -34)
+			interact_prompt.visible = true
+			return
+	interact_prompt.visible = false
 
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
@@ -110,7 +260,15 @@ func _process(delta: float) -> void:
 		_check_zone_triggers()
 
 	if boss_vbox and boss_vbox.visible and main_boss and is_instance_valid(main_boss):
-		boss_hp_bar.value = main_boss.get("current_health")
+		var cur_hp: float = float(main_boss.get("current_health"))
+		var max_hp: float = float(main_boss.get("max_health"))
+		boss_hp_bar.value = cur_hp
+		if not boss_phase2_triggered and cur_hp > 0.0 and cur_hp <= max_hp * 0.5:
+			boss_phase2_triggered = true
+			main_boss.set("move_speed", 88.0)
+			main_boss.set("dash_speed", 275.0)
+			_play_sfx("boss_telegraph", -3.0)
+			_flash_status("* CASTLE OVERLORD: ENOUGH! WITNESS THE ABYSSAL FURY!")
 
 	_update_lighting_shader()
 
@@ -161,6 +319,12 @@ func _update_lighting_shader() -> void:
 		cand_lights.append({"d2": mini_boss.global_position.distance_squared_to(view_center), "pos": mini_boss.global_position, "r2": 120.0, "w": 0.78, "col": Vector4(0.82, 0.45, 1.0, 0.30)})
 	if main_boss and is_instance_valid(main_boss) and not main_boss.get("is_dead"):
 		cand_lights.append({"d2": main_boss.global_position.distance_squared_to(view_center), "pos": main_boss.global_position, "r2": 150.0, "w": 0.86, "col": Vector4(1.0, 0.35, 0.45, 0.34)})
+	for tp in teleporter_spots:
+		var t_pos: Vector2 = tp["pos"]
+		cand_lights.append({"d2": t_pos.distance_squared_to(view_center), "pos": t_pos, "r2": 85.0, "w": 0.78 if teleporter_unlocked else 0.40, "col": Vector4(0.32, 0.92, 1.0, 0.30)})
+	for lr in lore_spots:
+		var l_pos: Vector2 = lr["pos"]
+		cand_lights.append({"d2": l_pos.distance_squared_to(view_center), "pos": l_pos, "r2": 72.0, "w": 0.65, "col": Vector4(0.95, 0.78, 0.35, 0.25)})
 
 	cand_lights.sort_custom(func(a, b): return a["d2"] < b["d2"])
 	for item in cand_lights:
@@ -182,7 +346,24 @@ func _update_lighting_shader() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	if boss_defeated and event is InputEventKey and event.pressed and not event.echo():
+	if event is InputEventKey and event.pressed and not event.is_echo():
+		if event.keycode == KEY_E and player and is_instance_valid(player) and not player.get("controls_locked"):
+			for lr in lore_spots:
+				if player.global_position.distance_to(lr["pos"]) < 52.0:
+					_run_boss_dialogue(lr["lines"], func(): pass)
+					get_viewport().set_input_as_handled()
+					return
+		elif event.keycode == KEY_F and teleporter_unlocked and player and is_instance_valid(player) and not player.get("controls_locked"):
+			for i in range(teleporter_spots.size()):
+				if player.global_position.distance_to(teleporter_spots[i]["pos"]) < 54.0:
+					var dest: Vector2 = teleporter_spots[(i + 1) % teleporter_spots.size()]["pos"]
+					player.global_position = dest + Vector2(0, 12)
+					player.velocity = Vector2.ZERO
+					_play_sfx("key_pickup", -4.0)
+					_flash_status("TELEPORTED VIA RUNE!")
+					get_viewport().set_input_as_handled()
+					return
+	if boss_defeated and event is InputEventKey and event.pressed and not event.is_echo():
 		if event.keycode == KEY_R:
 			get_tree().reload_current_scene()
 		elif event.keycode == KEY_M and ResourceLoader.exists("res://scenes/ui/main_menu.tscn"):
@@ -211,7 +392,21 @@ func _check_zone_triggers() -> void:
 
 	if px > 2120.0 and py < 320.0 and current_checkpoint.x < 2000.0:
 		current_checkpoint = Vector2(2160, 288)
-		_flash_status("CHECKPOINT — SKELETON GUARD AHEAD! (LMB / J TO ATTACK)")
+		teleporter_unlocked = true
+		_flash_status("CHECKPOINT & TELEPORTER RUNE ACTIVATED!  |  SKELETON GUARD AHEAD")
+
+	_update_interact_prompt()
+
+	if not mini_boss_intro_done and not mini_boss_defeated and px > 2360.0 and py < 320.0 and mini_boss and is_instance_valid(mini_boss):
+		mini_boss_intro_done = true
+		mini_boss.set("active", false)
+		_run_boss_dialogue([
+			{"speaker": "SKELETON GUARD", "voice": "guard", "color": Color(0.75, 0.58, 1.0), "text": "Halt, wanderer! None pass the East Keep without my bones' permission."},
+			{"speaker": "SKELETON GUARD", "voice": "guard", "color": Color(0.75, 0.58, 1.0), "text": "En garde! Show me the blade you carry!"}
+		], func():
+			if mini_boss and is_instance_valid(mini_boss):
+				mini_boss.set("active", true)
+		)
 
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		if player.global_position.distance_to(gate2_body.global_position) < 92.0:
@@ -219,15 +414,22 @@ func _check_zone_triggers() -> void:
 
 	if not boss_fight_started and not boss_defeated and px < 1850.0 and px > 820.0 and py > 720.0:
 		boss_fight_started = true
-		if main_boss and is_instance_valid(main_boss):
-			main_boss.set("active", true)
-		if boss_vbox and boss_hp_bar and boss_label:
-			boss_label.text = "CASTLE OVERLORD [BOSS]"
-			boss_hp_bar.max_value = main_boss.get("max_health")
-			boss_hp_bar.value = main_boss.get("current_health")
-			boss_vbox.visible = true
-		_update_objective("DEFEAT THE CASTLE OVERLORD!")
-		_flash_status("BOSS FIGHT STARTED! USE TIERS & WALL-JUMPS TO DODGE!")
+		_crossfade_to_boss_music()
+		_run_boss_dialogue([
+			{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "So... the forsaken shadow climbs even into my Sunken Colosseum."},
+			{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "Your timelines, your defiance—they end beneath my crown."},
+			{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "Draw your steel, Nabab. Let us see what your soul is worth!"}
+		], func():
+			if main_boss and is_instance_valid(main_boss):
+				main_boss.set("active", true)
+			if boss_vbox and boss_hp_bar and boss_label:
+				boss_label.text = "CASTLE OVERLORD [BOSS]"
+				boss_hp_bar.max_value = main_boss.get("max_health")
+				boss_hp_bar.value = main_boss.get("current_health")
+				boss_vbox.visible = true
+			_update_objective("DEFEAT THE CASTLE OVERLORD!")
+			_flash_status("BOSS FIGHT STARTED! USE TIERS & WALL-JUMPS TO DODGE!")
+		)
 
 func _connect_gameplay() -> void:
 	if player and player.has_signal("health_changed"):
@@ -256,6 +458,7 @@ func _on_key_body_entered(body: Node) -> void:
 	if has_key or not body or not body.is_in_group("player"):
 		return
 	has_key = true
+	_play_sfx("key_pickup", -3.0)
 	_flash_status("ROYAL KEY COLLECTED! HEAD RIGHT ACROSS THE SKY BRIDGES")
 	_update_objective("CROSS THE SKY BRIDGES & UNLOCK PYRAMID GATE 1")
 	if key_area:
@@ -268,6 +471,7 @@ func _on_chest_body_entered(body: Node) -> void:
 	if chest_opened or not body or not body.is_in_group("player"):
 		return
 	chest_opened = true
+	_play_sfx("chest_open", -3.0)
 	if chest_sprite and chest_sprite.sprite_frames.has_animation("open"):
 		chest_sprite.play("open")
 	if "current_health" in body and "MAX_HEALTH" in body:
@@ -275,7 +479,9 @@ func _on_chest_body_entered(body: Node) -> void:
 		body.current_health = new_hp
 		if body.has_signal("health_changed"):
 			body.health_changed.emit(new_hp, float(body.MAX_HEALTH))
-	_flash_status("TREASURE CHEST OPENED — +1 HEART RESTORED!")
+	if "bonus_attack_damage" in body:
+		body.bonus_attack_damage = 10.0
+	_flash_status("SCROLL OF BRUTALITY! +1 HEART & +10 SWORD DAMAGE (45 DMG)")
 
 func _on_spike_body_entered(body: Node) -> void:
 	if spike_cooldown > 0.0 or not body or not body.is_in_group("player"):
@@ -299,8 +505,17 @@ func _on_main_boss_defeated(_node: Node) -> void:
 	boss_defeated = true
 	if boss_vbox:
 		boss_vbox.visible = false
-	_update_objective("VICTORY! CASTLE DUNGEON CLEARED  (PRESS [R] TO REPLAY)")
-	_flash_status("VICTORY! YOU CONQUERED THE CASTLE OVERLORD!")
+	if boss_music and boss_music.playing:
+		var tw := create_tween()
+		tw.tween_property(boss_music, "volume_db", -40.0, 1.2)
+		tw.finished.connect(boss_music.stop)
+	_run_boss_dialogue([
+		{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "Impossible... a lone shadow broke the throne of obsidian..."},
+		{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "The castle yields to you, Nabab. Claim your dawn."}
+	], func():
+		_update_objective("VICTORY! CASTLE DUNGEON CLEARED  (PRESS [R] TO REPLAY | [M] MAIN MENU)")
+		_flash_status("VICTORY! YOU CONQUERED THE CASTLE OVERLORD!")
+	)
 
 func _on_player_died() -> void:
 	_flash_status("NABAB FELL... RESPAWNING LEVEL IN 2 SECONDS")
@@ -310,6 +525,7 @@ func _on_player_died() -> void:
 
 func _open_gate(gate: StaticBody2D, msg: String) -> void:
 	_flash_status(msg)
+	_play_sfx("gate_open", -3.0)
 	gate.z_index = -1
 	var col := gate.get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if col:
@@ -483,8 +699,10 @@ func _build_world_tiles() -> void:
 	_fill_solid_box(-4, -3, -1, 64)
 	_fill_solid_box(-4, -3, 178, 0)
 
-	# Zone 1: Entry Hall ground & 5-tier staircase
+	# Zone 1: Entry Hall ground, multi-tier one-way scaffolds & 5-tier staircase
 	_fill_solid_box(0, 58, 48, 64)
+	_place_platform(7, 54, 6)
+	_place_platform(14, 50, 5)
 	_fill_solid_box(20, 55, 24, 57)
 	_fill_solid_box(25, 52, 29, 57)
 	_fill_solid_box(30, 49, 34, 57)
@@ -541,6 +759,8 @@ func _build_world_tiles() -> void:
 	_fill_solid_box(107, 56, 111, 64) # Gentle Gate 2 entry step 3 (drop 32px to y=58 floor!)
 	_fill_solid_box(50, 54, 57, 57)   # Left combat tier 1
 	_fill_solid_box(50, 50, 53, 53)   # Left combat tier 2
+	_place_platform(58, 53, 7)        # Dead Cells jump-through dodge tier L
+	_place_platform(96, 53, 7)        # Dead Cells jump-through dodge tier R
 
 func _build_castle_props() -> void:
 	if not props_node:

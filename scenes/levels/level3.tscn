@@ -358,6 +358,37 @@ hit_radius = 24.0
 [node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_KeepSkeleton" unique_id=370620893]
 shape = SubResource("RectangleShape2D_mob_med")
 
+[node name="Mob_PyramidSkeleton" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(1248, 352)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "PYRAMID SKELETON"
+enemy_type = "skeleton"
+max_health = 70.0
+patrol_range = 34.0
+move_speed = 52.0
+dash_speed = 130.0
+hit_radius = 24.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_PyramidSkeleton"]
+shape = SubResource("RectangleShape2D_mob_med")
+
+[node name="Mob_ApexBat" type="Area2D" parent="PLACEHOLDERS"]
+position = Vector2(1856, 288)
+collision_layer = 0
+collision_mask = 4
+script = ExtResource("5_enemy")
+enemy_name = "CRYPT BAT"
+enemy_type = "bat"
+max_health = 35.0
+patrol_range = 76.0
+move_speed = 66.0
+hit_radius = 22.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PLACEHOLDERS/Mob_ApexBat"]
+shape = SubResource("RectangleShape2D_mob_small")
+
 [node name="LightingLayer" type="CanvasLayer" parent="." unique_id=1904638565]
 
 [node name="DarknessShader" type="ColorRect" parent="LightingLayer" unique_id=770795452]

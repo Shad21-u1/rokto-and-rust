@@ -75,6 +75,7 @@ var shockwave_center: Vector2 = Vector2.ZERO
 
 @export var use_flat_ground_clamp: bool = false
 @export var wall_jump_enabled: bool = false
+@export var bonus_attack_damage: float = 0.0
 
 var wall_coyote_timer: float = 0.0
 var last_wall_normal_x: float = 0.0
@@ -512,8 +513,15 @@ func can_attack() -> bool:
 func jump():
 	coyote_timer = 0.0
 	jump_buffer_timer = 0.0
+	if not use_flat_ground_clamp and _is_grounded() and _is_pressing_down():
+		# Dead Cells style drop-through one-way platform
+		position.y += 4.0
+		velocity.y = 45.0
+		change_state(State.JUMP)
+		return
 	change_state(State.JUMP)
 	velocity.y = JUMP_VELOCITY
+	_play_sfx("jump", -5.0)
 	_pulse_sprite_scale(Vector2(0.88, 1.14), 0.14)
 	if animated_sprite:
 		animated_sprite.stop()
@@ -542,6 +550,7 @@ func wall_jump():
 			animated_sprite.flip_h = (last_wall_normal_x < 0.0)
 
 	current_state = State.JUMP
+	_play_sfx("jump", -5.0, 1.12)
 	_pulse_sprite_scale(Vector2(0.90, 1.12), 0.16)
 	if animated_sprite:
 		animated_sprite.stop()
@@ -555,6 +564,7 @@ func attack():
 	is_attacking = true
 	attack_timer = 0.50
 	current_attack_damaged.clear()
+	_play_sfx("sword_swing", -5.0, randf_range(0.94, 1.06))
 	_pulse_sprite_scale(Vector2(1.06, 0.96), 0.18)
 	if animated_sprite:
 		animated_sprite.stop()
@@ -586,6 +596,7 @@ func dodge():
 	dodge_timer = 0.50
 	is_invulnerable = true
 	invulnerable_timer = 0.50
+	_play_sfx("dodge", -5.0)
 	_pulse_sprite_scale(Vector2(1.10, 0.92), 0.20)
 
 	if animated_sprite:
@@ -617,6 +628,8 @@ func change_state(new_state: State):
 		State.JUMP:
 			animated_sprite.play("jump")
 		State.WALL_SLIDE:
+			if current_state == State.WALL_SLIDE:
+				_play_sfx("wall_cling", -8.0, randf_range(0.92, 1.08))
 			if absf(last_wall_normal_x) > 0.5:
 				animated_sprite.flip_h = (last_wall_normal_x < 0.0)
 			if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_slide"):
@@ -657,6 +670,11 @@ func _on_animation_finished():
 		else:
 			change_state(State.JUMP)
 
+func _play_sfx(sfx_name: String, vol: float = -4.0, pitch: float = 1.0) -> void:
+	var sfx = get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		sfx.play(sfx_name, vol, pitch)
+
 func _collect_damage_targets() -> Array:
 	var targets := []
 	for group_name in ["boss", "enemies"]:
@@ -678,10 +696,12 @@ func check_sword_hit():
 			var edge_dist := maxf(0.0, Vector2(dx, dy).length() - extra_r)
 			if (is_facing or dx <= 40.0 + extra_r) and edge_dist <= ATTACK_RANGE:
 				if b.has_method("take_damage"):
-					b.take_damage(ATTACK_DAMAGE)
+					b.take_damage(ATTACK_DAMAGE + bonus_attack_damage)
 					current_attack_damaged.append(b)
+					_play_sfx("sword_hit", -3.0, randf_range(0.92, 1.08))
 
 func execute_mech_arm_aoe():
+	_play_sfx("mech_arm", -2.0)
 	if slam_particles:
 		slam_particles.global_position = global_position
 		slam_particles.restart()
@@ -710,6 +730,7 @@ func execute_mech_arm_aoe():
 	tween.finished.connect(func(): shockwave_active = false)
 
 func _trigger_deflect_feedback():
+	_play_sfx("parry", -3.0)
 	trigger_camera_shake(4.5, 0.18)
 	_pulse_sprite_scale(Vector2(1.14, 0.90), 0.16)
 	_flash_sprite(Color(2.4, 2.1, 1.2, 1.0), 0.22)
@@ -737,6 +758,7 @@ func take_damage(_amount = 1.0, from_pos = Vector2.ZERO):
 
 	invulnerable_timer = 0.6
 	is_invulnerable = true
+	_play_sfx("player_hurt", -3.0)
 	current_health = max(0.0, current_health - 1.0)
 	emit_signal("health_changed", current_health, MAX_HEALTH)
 
