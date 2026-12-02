@@ -43,7 +43,7 @@ var boss_defeated: bool = false
 var boss_fight_started: bool = false
 var boss_phase2_triggered: bool = false
 var teleporter_unlocked: bool = false
-var current_checkpoint: Vector2 = Vector2(96, 928)
+var current_checkpoint: Vector2 = Vector2(96, 900)
 var spike_cooldown: float = 0.0
 
 var lore_spots: Array = []
@@ -53,31 +53,27 @@ var interact_prompt: Label = null
 var torch_world_positions: Array[Vector2] = []
 var chest_sprite: AnimatedSprite2D = null
 
-const GAMEPLAY_ZOOM := Vector2(4.3, 4.3)
+const GAMEPLAY_ZOOM := Vector2(4.5, 4.5)
 const RV_SPRITES := "res://assets/sprites/ruin_valley/"
+const GP_SPRITES := "res://assets/sprites/gothic_pack/"
+const FC_SPRITES := "res://assets/sprites/fallen_crown/"
 
-# Tile atlas coordinates in res://assets/tilesets/dungeon_tileset.tres (source 0)
-const TILE_FILL := Vector2i(0, 1)
-const TILE_TOP_L := Vector2i(1, 1)
-const TILE_TOP_M := Vector2i(3, 0)
-const TILE_TOP_R := Vector2i(5, 1)
-const TILE_WALL_L := Vector2i(1, 2)
-const TILE_WALL_R := Vector2i(5, 2)
-const TILE_PLAT_L := Vector2i(4, 12)
-const TILE_PLAT_M := Vector2i(5, 12)
-const TILE_PLAT_R := Vector2i(6, 12)
-const TILE_BRIDGE := Vector2i(8, 6)
+# Tile atlas coordinates in res://assets/tilesets/fallen_crown_tileset.tres (source 0)
+const TILE_FILL := Vector2i(3, 0)
+const TILE_TOP_L := Vector2i(0, 0)
+const TILE_TOP_M := Vector2i(1, 0)
+const TILE_TOP_R := Vector2i(2, 0)
+const TILE_WALL_L := Vector2i(4, 0)
+const TILE_WALL_R := Vector2i(6, 0)
+const TILE_PLAT_L := Vector2i(7, 0)
+const TILE_PLAT_M := Vector2i(7, 0)
+const TILE_PLAT_R := Vector2i(7, 0)
+const TILE_BRIDGE := Vector2i(7, 0)
 
-const BG_BRICK_A := Vector2i(11, 6)
-const BG_BRICK_B := Vector2i(12, 6)
-const BG_BRICK_C := Vector2i(2, 2)
-const BG_PURPLE_A := Vector2i(8, 10)
-const BG_PURPLE_B := Vector2i(9, 10)
-const BG_BANNER_TOP := Vector2i(8, 1)
-const BG_BANNER_BOT := Vector2i(8, 2)
-const BG_CHAIN := Vector2i(7, 2)
-const BG_CAGE_TOP := Vector2i(7, 4)
-const BG_CAGE_BOT := Vector2i(7, 5)
+const BG_BATTLEMENT_L := Vector2i(0, 1)
+const BG_BATTLEMENT_R := Vector2i(1, 1)
+const BG_BANNER := Vector2i(2, 1)
+const BG_RUNE_STONE := Vector2i(3, 1)
 
 func _ready() -> void:
 	_build_world_tiles()
@@ -87,17 +83,16 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 
-	print("[Level3] Initializing Ruin-Valley-inspired Castle Dungeon (4.3x zoom, zero-flicker lighting)...")
+	print("[Level3] Initializing The Fallen Crown (Ravensfall) Act 1...")
 	if camera:
 		camera.zoom = GAMEPLAY_ZOOM
 		camera.make_current()
 		camera.process_callback = Camera2D.CAMERA2D_PROCESS_PHYSICS
-		camera.position_smoothing_enabled = true
-		camera.position_smoothing_speed = 8.0
-		camera.limit_left = -48
+		camera.position_smoothing_enabled = false
+		camera.limit_left = 0
 		camera.limit_top = 0
-		camera.limit_right = 2784
-		camera.limit_bottom = 1040
+		camera.limit_right = 3840
+		camera.limit_bottom = 1120
 
 	_setup_hud_hearts()
 	_setup_dialogue_and_audio()
@@ -167,25 +162,28 @@ func _setup_dead_cells_features() -> void:
 	lore_spots.clear()
 	teleporter_spots.clear()
 
-	# 1. Lore Examinable Tablets (Undertale-style inscriptions inside Dead Cells alcoves)
+	# 1. Lore Examinable Spots (Direct from The Fallen Crown!)
 	lore_spots.append({
-		"pos": Vector2(112, 240),
+		"pos": Vector2(208, 904),
 		"lines": [
-			{"speaker": "ROYAL INSCRIPTION I", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'By decree of the Obsidian Court: Vanguard Nabab's arm was shattered at the Spire.'"},
-			{"speaker": "ROYAL INSCRIPTION I", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Cast his body into the Sunken Crypt, and seal the Royal Key behind iron.'"}
+			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "The raven tilts its head as its gaze turns to you."},
+			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "Almost as if it has something to say..."},
+			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "('In the distant land of Ravensfall, some say death itself guards the tower.')"}
 		]
 	})
 	lore_spots.append({
-		"pos": Vector2(1728, 352),
+		"pos": Vector2(416, 248),
 		"lines": [
-			{"speaker": "ROYAL INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Lord Vaelen forged the Chrono Seal with stolen blood. The Skeleton Guard holds the Skull Gate.'"},
-			{"speaker": "ROYAL INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Only when the Castle Overlord falls will the upper ramparts open.'"}
+			{"speaker": "ROYAL VAULT INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'The Royal Key unlocks the East Keep Ramparts. Within waits the Abyssal Winged Demon.'"},
+			{"speaker": "ROYAL VAULT INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Beyond the Keep lies the Grand Colosseum... and the Dread Nightmare itself.'"}
 		]
 	})
 
-	# 2. Teleporter Runes (Dead Cells fast-travel loop between Entry Parapet and East Keep)
-	teleporter_spots.append({"pos": Vector2(688, 672), "label": "PARAPET RUNE"})
-	teleporter_spots.append({"pos": Vector2(2160, 272), "label": "KEEP RUNE"})
+	# 2. Teleporter Runes (Dead Cells fast-travel loop across the 4 major wings)
+	teleporter_spots.append({"pos": Vector2(640, 904), "label": "NAVE RUNE"})
+	teleporter_spots.append({"pos": Vector2(2048, 232), "label": "RAMPARTS RUNE"})
+	teleporter_spots.append({"pos": Vector2(2368, 392), "label": "KEEP RUNE"})
+	teleporter_spots.append({"pos": Vector2(3088, 904), "label": "COLOSSEUM RUNE"})
 
 	var tex_bg: Texture2D = load(RV_SPRITES + "ts_dungeon_bg.png") if ResourceLoader.exists(RV_SPRITES + "ts_dungeon_bg.png") else null
 	for lr in lore_spots:
@@ -292,11 +290,11 @@ func _update_lighting_shader() -> void:
 	var positions: Array[Vector4] = []
 	var colors: Array[Vector4] = []
 
-	# 1. Primary Player Lantern (Ruin Valley 3-ring warm radius around Nabab)
+	# 1. Primary Player Lantern (clear radius around Nabab)
 	if player and is_instance_valid(player):
 		var p_center: Vector2 = player.global_position + Vector2(0.0, -18.0)
-		positions.append(Vector4(p_center.x, p_center.y, 175.0, 1.0))
-		colors.append(Vector4(1.0, 0.88, 0.68, 0.36))
+		positions.append(Vector4(p_center.x, p_center.y, 240.0, 1.0))
+		colors.append(Vector4(1.0, 0.92, 0.78, 0.48))
 
 	# 2. Pick top nearest world torches/landmarks within view (+ padding) to fit 16-light GPU uniform budget cleanly
 	var view_center := top_left + view_world * 0.5
@@ -377,32 +375,32 @@ func _check_zone_triggers() -> void:
 		current_checkpoint = Vector2(688, 688)
 		_flash_status("CHECKPOINT REACHED — RIDE DEMONIC BLOCK OR WALL-CLIMB UP")
 
-	if px < 400.0 and py < 280.0 and current_checkpoint.y > 300.0:
-		current_checkpoint = Vector2(144, 256)
-		_flash_status("CHECKPOINT — GRAB THE ROYAL KEY!")
+	if px < 620.0 and py < 280.0 and current_checkpoint.y > 300.0:
+		current_checkpoint = Vector2(544, 240)
+		_flash_status("CHECKPOINT — ROYAL VAULT REACHED!")
 
 	if not gate1_opened and gate1_body and is_instance_valid(gate1_body):
 		if player.global_position.distance_to(gate1_body.global_position) < 92.0:
 			if has_key:
-				_open_gate(gate1_body, "GATE 1 UNLOCKED! DEFEAT SKELETON GUARD ON THE RIGHT KEEP")
+				_open_gate(gate1_body, "GATE 1 UNLOCKED! ENTER THE EAST KEEP SANCTUM")
 				gate1_opened = true
-				_update_objective("DEFEAT SKELETON GUARD IN EAST KEEP TO UNLOCK GATE 2")
+				_update_objective("DEFEAT THE ABYSSAL DEMON IN EAST KEEP TO UNLOCK GATE 2")
 			else:
 				_flash_status("LOCKED — FIND THE ROYAL KEY IN THE TOP-LEFT VAULT!")
 
-	if px > 2120.0 and py < 320.0 and current_checkpoint.x < 2000.0:
-		current_checkpoint = Vector2(2160, 288)
+	if px > 2320.0 and py < 450.0 and current_checkpoint.x < 2200.0:
+		current_checkpoint = Vector2(2368, 392)
 		teleporter_unlocked = true
-		_flash_status("CHECKPOINT & TELEPORTER RUNE ACTIVATED!  |  SKELETON GUARD AHEAD")
+		_flash_status("CHECKPOINT & TELEPORTER RUNES ACTIVATED!  |  ABYSSAL DEMON AHEAD")
 
 	_update_interact_prompt()
 
-	if not mini_boss_intro_done and not mini_boss_defeated and px > 2360.0 and py < 320.0 and mini_boss and is_instance_valid(mini_boss):
+	if not mini_boss_intro_done and not mini_boss_defeated and px > 2480.0 and py < 450.0 and mini_boss and is_instance_valid(mini_boss):
 		mini_boss_intro_done = true
 		mini_boss.set("active", false)
 		_run_boss_dialogue([
-			{"speaker": "SKELETON GUARD", "voice": "guard", "color": Color(0.75, 0.58, 1.0), "text": "Halt, wanderer! None pass the East Keep without my bones' permission."},
-			{"speaker": "SKELETON GUARD", "voice": "guard", "color": Color(0.75, 0.58, 1.0), "text": "En garde! Show me the blade you carry!"}
+			{"speaker": "ABYSSAL DEMON", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Mortal shadow... you dare climb the Belfry into my Sanctum?"},
+			{"speaker": "ABYSSAL DEMON", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Taste blue hellfire! None reach the Nightmare's Colosseum!"}
 		], func():
 			if mini_boss and is_instance_valid(mini_boss):
 				mini_boss.set("active", true)
@@ -410,25 +408,25 @@ func _check_zone_triggers() -> void:
 
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		if player.global_position.distance_to(gate2_body.global_position) < 92.0:
-			_flash_status("SEALED BY SKULL GATE — DEFEAT SKELETON GUARD ABOVE!")
+			_flash_status("SEALED BY SKULL GATE — DEFEAT THE ABYSSAL DEMON!")
 
-	if not boss_fight_started and not boss_defeated and px < 1850.0 and px > 820.0 and py > 720.0:
+	if not boss_fight_started and not boss_defeated and px > 3160.0 and py > 760.0:
 		boss_fight_started = true
 		_crossfade_to_boss_music()
 		_run_boss_dialogue([
-			{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "So... the forsaken shadow climbs even into my Sunken Colosseum."},
-			{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "Your timelines, your defiance—they end beneath my crown."},
-			{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "Draw your steel, Nabab. Let us see what your soul is worth!"}
+			{"speaker": "THE DREAD NIGHTMARE", "voice": "overlord", "color": Color(0.35, 0.85, 1.0), "text": "So... the forsaken blade enters the Grand Cathedral Colosseum."},
+			{"speaker": "THE DREAD NIGHTMARE", "voice": "overlord", "color": Color(0.35, 0.85, 1.0), "text": "My blue flames have burned a thousand knights to ash."},
+			{"speaker": "THE DREAD NIGHTMARE", "voice": "overlord", "color": Color(0.35, 0.85, 1.0), "text": "Draw your steel, Nabab. Outrun the Nightmare if you can!"}
 		], func():
 			if main_boss and is_instance_valid(main_boss):
 				main_boss.set("active", true)
 			if boss_vbox and boss_hp_bar and boss_label:
-				boss_label.text = "CASTLE OVERLORD [BOSS]"
+				boss_label.text = "THE DREAD NIGHTMARE [BOSS]"
 				boss_hp_bar.max_value = main_boss.get("max_health")
 				boss_hp_bar.value = main_boss.get("current_health")
 				boss_vbox.visible = true
-			_update_objective("DEFEAT THE CASTLE OVERLORD!")
-			_flash_status("BOSS FIGHT STARTED! USE TIERS & WALL-JUMPS TO DODGE!")
+			_update_objective("DEFEAT THE DREAD NIGHTMARE!")
+			_flash_status("BOSS FIGHT STARTED! USE BALCONIES & DASH TO DODGE!")
 		)
 
 func _connect_gameplay() -> void:
@@ -498,8 +496,8 @@ func _on_mini_boss_defeated(_node: Node) -> void:
 	mini_boss_defeated = true
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		gate2_opened = true
-		_open_gate(gate2_body, "SKELETON GUARD DEFEATED! SKULL GATE OPEN BELOW")
-	_update_objective("DESCEND THE TRENCH INTO THE SUNKEN BOSS COLOSSEUM")
+		_open_gate(gate2_body, "ABYSSAL DEMON SLAIN! COLOSSEUM GATE OPEN!")
+	_update_objective("DESCEND THE GRAND STAIRS INTO THE BOSS COLOSSEUM")
 
 func _on_main_boss_defeated(_node: Node) -> void:
 	boss_defeated = true
@@ -510,11 +508,11 @@ func _on_main_boss_defeated(_node: Node) -> void:
 		tw.tween_property(boss_music, "volume_db", -40.0, 1.2)
 		tw.finished.connect(boss_music.stop)
 	_run_boss_dialogue([
-		{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "Impossible... a lone shadow broke the throne of obsidian..."},
-		{"speaker": "CASTLE OVERLORD", "voice": "overlord", "color": Color(1.0, 0.38, 0.58), "text": "The castle yields to you, Nabab. Claim your dawn."}
+		{"speaker": "THE DREAD NIGHTMARE", "voice": "overlord", "color": Color(0.35, 0.85, 1.0), "text": "Impossible... the blue flames extinguished by a lone shadow..."},
+		{"speaker": "THE DREAD NIGHTMARE", "voice": "overlord", "color": Color(0.35, 0.85, 1.0), "text": "The Cathedral yields to you, Nabab. Ride toward the dawn."}
 	], func():
-		_update_objective("VICTORY! CASTLE DUNGEON CLEARED  (PRESS [R] TO REPLAY | [M] MAIN MENU)")
-		_flash_status("VICTORY! YOU CONQUERED THE CASTLE OVERLORD!")
+		_update_objective("VICTORY! ACT 1 CATHEDRAL CLEARED  (PRESS [R] TO REPLAY | [M] MAIN MENU)")
+		_flash_status("VICTORY! YOU CONQUERED THE DREAD NIGHTMARE!")
 	)
 
 func _on_player_died() -> void:
@@ -665,102 +663,122 @@ func _build_world_tiles() -> void:
 	bg_tiles.clear()
 	fg_tiles.clear()
 
-	# === 1. COHESIVE ENCLOSING INTERIOR WALLS (BG_Tiles — Ruin Valley purple-and-black brick palette) ===
-	_fill_bg_rect(0, 0, 178, 64, BG_PURPLE_A)
+	# === 1. RAVENSFALL BROKEN BATTLEMENTS & BANNERS (BG_Tiles, transparent over sky!) ===
+	# Zone 1 & 2: Ravensfall Moonlit Bridge battlements along y=57
+	for bx in [4, 8, 12, 16, 22, 26, 30, 40, 44, 50, 58, 62, 70, 74, 80]:
+		_place_battlement(bx, 57)
+	for flx in [2, 20, 36, 48, 68]:
+		_place_banner(flx, 57)
+	# Rune stone pedestal for The Raven at x=13 (pos 208, 904)
+	bg_tiles.set_cell(Vector2i(13, 57), 0, BG_RUNE_STONE)
 
-	# Key Vault purple masonry interior
-	_fill_bg_rect(5, 6, 43, 15, BG_PURPLE_B)
-	_place_gothic_window(11, 7)
-	_place_gothic_window(22, 7)
-	_place_gothic_window(33, 7)
-	_place_banner(17, 7)
-	_place_banner(28, 7)
+	# Upper Sky Ramparts & Vault battlements
+	for bx in [22, 26, 30, 34, 44, 58, 72, 76, 112, 116, 136, 140]:
+		_place_battlement(bx, 15 if bx in [58, 112, 116] else 16)
+	_place_banner(24, 16)
+	_place_banner(114, 14)
 
-	# Entry Hall windows & banners
-	_place_gothic_window(10, 48)
-	_place_gothic_window(20, 48)
-	_place_banner(15, 49)
+	# East Keep Sanctum battlements
+	for bx in [150, 156, 164, 172, 180]:
+		_place_battlement(bx, 25)
+	_place_banner(154, 25)
+	_place_banner(176, 25)
 
-	# Outdoor upper-sky parapet windows
-	for wx in [52, 66, 80, 112, 142, 156]:
-		_place_gothic_window(wx, 7)
+	# Boss Colosseum battlements
+	for bx in [198, 204, 212, 220, 228, 234]:
+		_place_battlement(bx, 57)
+	for flx in [196, 216, 232]:
+		_place_banner(flx, 57)
 
-	# Monumental Sunken Boss Colosseum interior (purple-and-black royal hall)
-	_fill_bg_rect(50, 37, 121, 57, BG_PURPLE_A)
-	for wx in [59, 72, 99, 112]:
-		_place_gothic_window(wx, 43)
-	for cx in [66, 79, 92, 105]:
-		_place_hanging_cage(cx, 37)
-	for bx in [54, 69, 102, 116]:
-		_place_banner(bx, 39)
-
-	# === 2. FOREGROUND SOLID ARCHITECTURE (FG_Tiles, 16x16 grid) ===
+	# === 2. FOREGROUND SOLID ARCHITECTURE (FG_Tiles, 16x16 Fallen Crown stones) ===
 	# Sealed perimeter
-	_fill_solid_box(-4, -3, -1, 64)
-	_fill_solid_box(-4, -3, 178, 0)
+	_fill_solid_box(-4, -3, -1, 70)
+	_fill_solid_box(-4, -3, 244, 0)
+	_fill_solid_box(240, 0, 244, 70)
+	_fill_solid_box(0, 66, 240, 70)
 
-	# Zone 1: Entry Hall ground, multi-tier one-way scaffolds & 5-tier staircase
-	_fill_solid_box(0, 58, 48, 64)
-	_place_platform(7, 54, 6)
-	_place_platform(14, 50, 5)
-	_fill_solid_box(20, 55, 24, 57)
-	_fill_solid_box(25, 52, 29, 57)
-	_fill_solid_box(30, 49, 34, 57)
-	_fill_solid_box(35, 46, 39, 57)
-	_fill_solid_box(40, 43, 48, 57)
+	# ZONE 1: Sunken Entrance Crypt (x=0..38)
+	_fill_solid_box(0, 58, 38, 65)
+	_place_platform(24, 55, 6)
+	_place_platform(32, 52, 6)
 
-	# Zone 2: Recessed Spike Pit & staggered climbing platforms up to Vault
-	_fill_solid_box(6, 45, 28, 46)
-	_place_platform(2, 37, 6)
-	_place_platform(10, 33, 5)
-	_place_platform(2, 29, 6)
-	_place_platform(10, 25, 5)
-	_place_platform(2, 21, 6)
-	_place_platform(8, 17, 5)
+	# ZONE 2: Twin-Tier Combat Nave (x=38..84, modeled on Dead Cells CastleCombat5)
+	_fill_solid_box(38, 58, 84, 65)
+	_fill_solid_box(56, 54, 68, 57)   # Raised central dais
+	_place_platform(42, 48, 14)        # Mid-left combat lane (drop-through)
+	_place_platform(64, 48, 18)        # Mid-right combat lane (drop-through)
+	_place_platform(46, 41, 16)        # Upper-left rafters
+	_place_platform(68, 41, 14)        # Upper-right rafters
+	# Supporting stone columns
+	_fill_solid_box(42, 49, 43, 57)
+	_fill_solid_box(80, 49, 81, 57)
 
-	# Zone 3: Top-Left Royal Key Vault (entry on left y=11..15)
-	_fill_solid_box(4, 5, 44, 5)
-	_fill_solid_box(4, 6, 4, 10)
-	_fill_solid_box(5, 16, 44, 16)
+	# ZONE 3: Wall-Jump Belfry Shaft (x=84..98, modeled on Dead Cells NeedWallJump1)
+	_fill_solid_box(84, 18, 85, 48)   # Left shaft wall (open bottom y=49..57 & top y=10..17)
+	_fill_solid_box(97, 18, 98, 49)   # Right shaft wall (open bottom y=50..57 to Spike Gauntlet)
+	_fill_solid_box(84, 58, 98, 65)   # Shaft floor
+	_place_platform(86, 50, 4)
+	_place_platform(92, 44, 4)
+	_place_platform(86, 38, 4)
+	_place_platform(92, 32, 4)
+	_place_platform(86, 26, 4)
+	_place_platform(92, 20, 4)
+	_fill_solid_box(86, 15, 92, 17)   # Belfry summit landing
 
-	# Zone 4: Sky Bridges leading to Central Pyramid
-	_place_platform(47, 20, 8)
-	_place_bridge(58, 24, 9)
+	# ZONE 4: Upper Sky Ramparts & Royal Key Vault (x=20..146, modeled on Outside1)
+	_fill_solid_box(70, 16, 80, 18)   # Parapet 1
+	_fill_solid_box(56, 15, 64, 18)   # Parapet 2
+	_fill_solid_box(42, 16, 50, 18)   # Parapet 3
+	# Royal Key Vault (x=20..38)
+	_fill_solid_box(20, 6, 38, 7)     # Vault roof
+	_fill_solid_box(20, 8, 21, 16)    # Vault left wall
+	_fill_solid_box(20, 17, 38, 19)   # Vault floor
+	# East Sky Bridges & Gate 1 Archway
+	_place_bridge(99, 16, 10)
+	_fill_solid_box(110, 15, 122, 19) # Watchtower
+	_place_bridge(123, 16, 10)
+	_fill_solid_box(134, 1, 138, 8)   # Gate 1 ceiling lintel (Gate 1 sits y=128..256)
+	_fill_solid_box(133, 16, 146, 22) # Gate 1 floor & Keep entry
 
-	# Zone 5: Central Stepped Pyramid & SEALED Gate 1 Archway (prevents jumping over Gate 1!)
-	_fill_solid_box(50, 34, 120, 36)   # Colosseum roof
-	_fill_solid_box(70, 27, 75, 33)
-	_fill_solid_box(76, 23, 81, 33)
-	_fill_solid_box(82, 19, 87, 33)
-	_fill_solid_box(88, 16, 93, 33)
-	_fill_solid_box(94, 15, 101, 33)  # Apex plaza
-	_fill_solid_box(96, 1, 100, 10)   # Gate 1 stone archway header down to y=176 (Gate 1 sits y=168..240)
-	_fill_solid_box(102, 18, 107, 33)
-	_fill_solid_box(108, 22, 113, 33)
-	_fill_solid_box(114, 26, 119, 33)
-	_fill_solid_box(120, 30, 124, 33)
-	_place_bridge(125, 22, 9)         # Wood bridge onto Mini-Boss Keep (x=125..133)
+	# ZONE 5: Lower Sunken Spike Gauntlet (x=98..146, alternate lower route)
+	_fill_solid_box(98, 58, 103, 65)
+	_fill_solid_box(104, 62, 116, 65) # Spike Pit 1 floor
+	_fill_solid_box(117, 58, 121, 65) # Mid island
+	_fill_solid_box(122, 62, 134, 65) # Spike Pit 2 floor
+	_fill_solid_box(135, 58, 146, 65) # East ascent base
+	_place_platform(106, 55, 4)
+	_place_platform(112, 53, 4)
+	_place_platform(124, 55, 4)
+	_place_platform(130, 53, 4)
+	# Stepped climb up to East Keep (x=138..146)
+	_place_platform(139, 53, 5)
+	_place_platform(134, 48, 5)
+	_place_platform(139, 43, 5)
+	_place_platform(134, 38, 5)
+	_place_platform(139, 33, 5)
+	_place_platform(134, 28, 5)
 
-	# Zone 6: Elevated Right Fortress & Mini-Boss Keep (x=134..172)
-	_fill_solid_box(134, 18, 172, 64)
-	_fill_solid_box(173, 0, 176, 64)
+	# ZONE 6: East Keep — Mini-Boss Sanctum (x=146..190, modeled on CastleCombat12)
+	_fill_solid_box(146, 26, 190, 65) # Sanctum solid floor
+	_fill_solid_box(146, 1, 190, 7)   # Sanctum vaulted roof
+	_place_platform(152, 20, 8)       # Left sanctum perch
+	_place_platform(176, 20, 8)       # Right sanctum perch
+	_fill_solid_box(186, 8, 190, 17)  # Gate 2 archway lintel (Gate 2 sits y=272..416)
 
-	# Zone 7: Wide Open Trench Descent & SEALED Gate 2 Archway (zero tight chimney snags!)
-	_place_platform(126, 29, 7)
-	_place_platform(125, 39, 7)
-	_fill_solid_box(121, 34, 124, 46)  # Gate 2 archway ceiling lintel down to y=752 (Gate 2 sits y=736..816!)
-	_fill_solid_box(122, 51, 133, 64)  # Landing platform
-
-	# Zone 8: Monumental Sunken Boss Colosseum (x=49..121, wide gentle descending stairs from Gate 2!)
-	_fill_solid_box(48, 36, 49, 57)   # Dividing wall separating Entry Hall & Arena
-	_fill_solid_box(49, 58, 122, 64)  # Arena floor
-	_fill_solid_box(117, 52, 121, 64) # Gentle Gate 2 entry step 1 (drop 16px)
-	_fill_solid_box(112, 54, 116, 64) # Gentle Gate 2 entry step 2 (drop 32px)
-	_fill_solid_box(107, 56, 111, 64) # Gentle Gate 2 entry step 3 (drop 32px to y=58 floor!)
-	_fill_solid_box(50, 54, 57, 57)   # Left combat tier 1
-	_fill_solid_box(50, 50, 53, 53)   # Left combat tier 2
-	_place_platform(58, 53, 7)        # Dead Cells jump-through dodge tier L
-	_place_platform(96, 53, 7)        # Dead Cells jump-through dodge tier R
+	# ZONE 7: Grand Cathedral Colosseum (x=190..240, modeled on BossBeholder)
+	# Grand descent stairs from Keep (y=26) down to Colosseum floor (y=58)
+	_fill_solid_box(190, 32, 193, 65)
+	_place_platform(190, 30, 4)
+	_place_platform(194, 36, 4)
+	_place_platform(190, 42, 4)
+	_place_platform(194, 48, 4)
+	_place_platform(190, 54, 4)
+	# Colosseum floor & dodge balconies
+	_fill_solid_box(194, 58, 240, 65)
+	_fill_solid_box(194, 20, 240, 26) # High vaulted ceiling
+	_place_platform(198, 51, 8)       # Left dodge balcony
+	_place_platform(226, 51, 8)       # Right dodge balcony
+	_place_platform(211, 46, 10)      # Center aerial bridge
 
 func _build_castle_props() -> void:
 	if not props_node:
@@ -768,38 +786,28 @@ func _build_castle_props() -> void:
 	for c in props_node.get_children():
 		c.queue_free()
 
-	var tex_rv_bg: Texture2D = load(RV_SPRITES + "ts_dungeon_bg.png")
-	var tex_rv_fg: Texture2D = load(RV_SPRITES + "ts_dungeon_fg.png")
+	var tex_bridge_sky: Texture2D = load(FC_SPRITES + "fc_sky_bridge.png") if ResourceLoader.exists(FC_SPRITES + "fc_sky_bridge.png") else null
+	var tex_castle_sky: Texture2D = load(FC_SPRITES + "fc_sky_castle.png") if ResourceLoader.exists(FC_SPRITES + "fc_sky_castle.png") else null
 
-	# Authentic Ruin Valley purple-and-black wall details (no awkward pillars beside Gate 1!)
-	if tex_rv_bg:
-		# Entry Hall: purple dungeon door, purple banner & iron chain
-		_add_prop(tex_rv_bg, Rect2(80, 64, 48, 80), Vector2(72, 888))
-		_add_prop(tex_rv_bg, Rect2(112, 144, 64, 96), Vector2(248, 840))
-		_add_prop(tex_rv_bg, Rect2(224, 144, 96, 80), Vector2(360, 888))
+	# Tile the authentic Ravensfall moonlit sky, mist, distant ruins, and backlit Gothic Castle across the ENTIRE 3840x1120 map (zero gaps!)
+	if tex_bridge_sky:
+		var x_cols := [340, 1020, 1700, 2380, 3060, 3740]
+		for i in range(x_cols.size()):
+			var bx: int = x_cols[i]
+			var flip: bool = (i % 2 == 1)
+			# Upper Sky Ramparts horizon (y = 32..256)
+			_add_prop(tex_bridge_sky, Rect2(0, 0, 340, 112), Vector2(bx, 144), Vector2(2.0, 2.0), flip)
+			# Seamless middle sky/cloud bands filling y = 256..704 with zero gap
+			for my in [328, 472, 616]:
+				_add_prop(tex_bridge_sky, Rect2(0, 0, 340, 72), Vector2(bx, my), Vector2(2.0, 2.0), flip)
+			# Lower Ravensfall Bridge & Boss Colosseum horizon (y = 704..928)
+			_add_prop(tex_bridge_sky, Rect2(0, 0, 340, 112), Vector2(bx, 816), Vector2(2.0, 2.0), flip)
 
-		# Key Vault: purple banner, prison cell gate, demon stone relief
-		_add_prop(tex_rv_bg, Rect2(192, 64, 128, 80), Vector2(176, 216))
-		_add_prop(tex_rv_bg, Rect2(64, 144, 48, 80), Vector2(320, 176))
-		_add_prop(tex_rv_bg, Rect2(112, 144, 64, 96), Vector2(464, 176))
-
-		# Mini-Boss Keep: prison arch, purple barrels, banners & chains
-		_add_prop(tex_rv_bg, Rect2(192, 64, 128, 80), Vector2(2240, 248))
-		_add_prop(tex_rv_bg, Rect2(112, 144, 64, 96), Vector2(2420, 210))
-		_add_prop(tex_rv_bg, Rect2(224, 144, 96, 80), Vector2(2624, 248))
-
-		# Boss Colosseum: monumental symmetrical demon heads, purple banners & arched prison cells
-		_add_prop(tex_rv_bg, Rect2(192, 64, 128, 80), Vector2(1040, 888))
-		_add_prop(tex_rv_bg, Rect2(64, 144, 48, 80), Vector2(1376, 760), Vector2(1.35, 1.35))
-		_add_prop(tex_rv_bg, Rect2(112, 144, 64, 96), Vector2(1248, 840))
-		_add_prop(tex_rv_bg, Rect2(112, 144, 64, 96), Vector2(1504, 840))
-		_add_prop(tex_rv_bg, Rect2(192, 64, 128, 80), Vector2(1680, 888))
-
-	if tex_rv_fg:
-		# Purple tattered banners flanking the Colosseum upper walls & Keep
-		_add_prop(tex_rv_fg, Rect2(0, 64, 32, 64), Vector2(944, 720))
-		_add_prop(tex_rv_fg, Rect2(0, 64, 32, 64), Vector2(1808, 720))
-		_add_prop(tex_rv_fg, Rect2(32, 64, 32, 64), Vector2(1568, 120))
+	if tex_castle_sky:
+		# Giant backlit Gothic Castle silhouettes at Castle Approach, East Keep, and Boss Colosseum
+		_add_prop(tex_castle_sky, Rect2(0, 0, 160, 112), Vector2(880, 816), Vector2(2.0, 2.0))
+		_add_prop(tex_castle_sky, Rect2(0, 0, 160, 112), Vector2(2720, 304), Vector2(2.0, 2.0))
+		_add_prop(tex_castle_sky, Rect2(0, 0, 160, 112), Vector2(3440, 816), Vector2(2.2, 2.2))
 
 func _build_animated_lights() -> void:
 	if not lights_node:
@@ -812,13 +820,14 @@ func _build_animated_lights() -> void:
 		return
 	var torch_frames := _make_strip_frames("burn", RV_SPRITES + "sp_torch.png", 8, 9.0, true)
 
-	# Authentic Ruin Valley purple wall torches (no PointLight2D flicker; unified shader illuminates smoothly around each!)
 	for pos in [
-		Vector2(96, 856), Vector2(256, 856), Vector2(530, 720), Vector2(688, 636),
-		Vector2(96, 520), Vector2(192, 360), Vector2(144, 184), Vector2(360, 184),
-		Vector2(544, 184), Vector2(1248, 308), Vector2(1536, 178), Vector2(1600, 178),
-		Vector2(2160, 226), Vector2(2490, 226), Vector2(1992, 764),
-		Vector2(1024, 832), Vector2(1264, 832), Vector2(1488, 832), Vector2(1728, 832)
+		Vector2(96, 872), Vector2(288, 872), Vector2(544, 872), Vector2(768, 872),
+		Vector2(992, 800), Vector2(1184, 712), Vector2(896, 592),
+		Vector2(1456, 720), Vector2(1456, 480), Vector2(1440, 216),
+		Vector2(448, 224), Vector2(960, 200), Vector2(1856, 200), Vector2(2112, 200),
+		Vector2(1824, 840), Vector2(2144, 840),
+		Vector2(2464, 360), Vector2(2720, 360), Vector2(2928, 360),
+		Vector2(3168, 872), Vector2(3392, 872), Vector2(3584, 872), Vector2(3760, 872)
 	]:
 		var s := AnimatedSprite2D.new()
 		s.sprite_frames = torch_frames
@@ -830,7 +839,7 @@ func _build_animated_lights() -> void:
 		lights_node.add_child(s)
 		torch_world_positions.append(pos + Vector2(0.0, -8.0))
 
-func _add_prop(tex: Texture2D, rect: Rect2, pos: Vector2, prop_scale: Vector2 = Vector2.ONE) -> void:
+func _add_prop(tex: Texture2D, rect: Rect2, pos: Vector2, prop_scale: Vector2 = Vector2.ONE, flip_x: bool = false) -> void:
 	if not tex:
 		return
 	var at := AtlasTexture.new()
@@ -840,6 +849,7 @@ func _add_prop(tex: Texture2D, rect: Rect2, pos: Vector2, prop_scale: Vector2 = 
 	sp.texture = at
 	sp.position = pos
 	sp.scale = prop_scale
+	sp.flip_h = flip_x
 	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	props_node.add_child(sp)
 
@@ -873,30 +883,15 @@ func _place_bridge(x0: int, y: int, width: int) -> void:
 	for i in range(width):
 		fg_tiles.set_cell(Vector2i(x0 + i, y), 0, TILE_BRIDGE)
 
-func _fill_bg_rect(x0: int, y0: int, x1: int, y1: int, base_tile: Vector2i) -> void:
-	for y in range(y0, y1 + 1):
-		for x in range(x0, x1 + 1):
-			var t := base_tile
-			if (x + y) % 3 == 0 and base_tile == BG_BRICK_A:
-				t = BG_BRICK_B
-			elif (x + y) % 3 == 0 and base_tile == BG_PURPLE_A:
-				t = BG_PURPLE_B
-			bg_tiles.set_cell(Vector2i(x, y), 0, t)
+func _fill_bg_rect(_x0: int, _y0: int, _x1: int, _y1: int, _base_tile: Vector2i) -> void:
+	pass
 
-func _place_gothic_window(x0: int, y0: int) -> void:
-	for r in range(6):
-		for c in range(3):
-			bg_tiles.set_cell(Vector2i(x0 + c, y0 + r), 0, Vector2i(1 + c, 7 + r))
+func _place_battlement(x0: int, y0: int) -> void:
+	bg_tiles.set_cell(Vector2i(x0, y0), 0, BG_BATTLEMENT_L)
+	bg_tiles.set_cell(Vector2i(x0 + 1, y0), 0, BG_BATTLEMENT_R)
 
 func _place_banner(x: int, y: int) -> void:
-	bg_tiles.set_cell(Vector2i(x, y), 0, BG_BANNER_TOP)
-	bg_tiles.set_cell(Vector2i(x, y + 1), 0, BG_BANNER_BOT)
-
-func _place_hanging_cage(x: int, y: int) -> void:
-	bg_tiles.set_cell(Vector2i(x, y), 0, BG_CHAIN)
-	bg_tiles.set_cell(Vector2i(x, y + 1), 0, BG_CHAIN)
-	bg_tiles.set_cell(Vector2i(x, y + 2), 0, BG_CAGE_TOP)
-	bg_tiles.set_cell(Vector2i(x, y + 3), 0, BG_CAGE_BOT)
+	bg_tiles.set_cell(Vector2i(x, y), 0, BG_BANNER)
 
 func _setup_hud_hearts() -> void:
 	var hud_root := get_node_or_null("CANVASSES/Canvas/HUDSYSTEMPROTOTYPE") as Control

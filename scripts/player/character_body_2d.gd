@@ -14,11 +14,13 @@ const ATTACK_RANGE: float = 95.0
 const MECH_ARM_DAMAGE: float = 55.0
 const MECH_ARM_RADIUS: float = 140.0
 
-# Movement physics
-const MOVE_SPEED: float = 210.0
-const DODGE_SPEED: float = 320.0
-const JUMP_VELOCITY: float = -420.0
-const GRAVITY: float = 1100.0
+# Movement physics (matched to The Fallen Crown's deliberate Castlevania pace)
+const MOVE_SPEED: float = 150.0
+const DODGE_SPEED: float = 110.0
+const DASH_TELEPORT_DIST: float = 96.0
+const WALL_TELEPORT_DIST_Y: float = 76.0
+const JUMP_VELOCITY: float = -395.0
+const GRAVITY: float = 1050.0
 const ACCELERATION: float = 1600.0
 const FRICTION: float = 2400.0
 const AIR_ACCEL: float = 1100.0
@@ -113,6 +115,11 @@ func _ready():
 			animated_sprite.animation_finished.connect(_on_animation_finished)
 		if not animated_sprite.frame_changed.is_connected(_on_frame_changed):
 			animated_sprite.frame_changed.connect(_on_frame_changed)
+		var outline_shader := load("res://scripts/player/player_outline.gdshader") as Shader
+		if outline_shader:
+			var mat := ShaderMaterial.new()
+			mat.shader = outline_shader
+			animated_sprite.material = mat
 
 	visible = true
 	change_state(State.IDLE)
@@ -259,10 +266,13 @@ func _physics_process(delta: float):
 
 		State.DODGE:
 			velocity.x = dodge_dir * DODGE_SPEED
+			velocity.y = minf(velocity.y, 0.0)
 			dodge_timer -= delta
 			if dodge_timer <= 0.0:
 				is_dodging = false
 				is_invulnerable = false
+				if animated_sprite:
+					animated_sprite.speed_scale = 1.0
 				if _is_grounded():
 					change_state(State.IDLE)
 				else:
@@ -527,6 +537,33 @@ func jump():
 		animated_sprite.stop()
 		animated_sprite.play("jump")
 
+func _safe_teleport(motion: Vector2) -> Vector2:
+	var col := move_and_collide(motion, true)
+	var travel := col.get_travel() if col else motion
+	global_position += travel
+	return travel
+
+func _spawn_afterimage(tint: Color) -> void:
+	if not animated_sprite or not animated_sprite.sprite_frames:
+		return
+	var tex := animated_sprite.sprite_frames.get_frame_texture(animated_sprite.animation, animated_sprite.frame)
+	if not tex:
+		return
+	var ghost := Sprite2D.new()
+	ghost.texture = tex
+	ghost.flip_h = animated_sprite.flip_h
+	ghost.global_position = animated_sprite.global_position
+	ghost.scale = scale * animated_sprite.scale
+	ghost.modulate = tint
+	ghost.z_index = z_index - 1
+	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var parent_node := get_parent()
+	if parent_node:
+		parent_node.add_child(ghost)
+		var tw := ghost.create_tween()
+		tw.tween_property(ghost, "modulate:a", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.finished.connect(ghost.queue_free)
+
 func wall_jump():
 	jump_buffer_timer = 0.0
 	coyote_timer = 0.0
@@ -534,27 +571,37 @@ func wall_jump():
 	var move_input = _get_horizontal_input()
 	var pressing_away = (move_input != 0.0 and sign(move_input) == sign(last_wall_normal_x))
 
+	_spawn_afterimage(Color(0.75, 0.92, 1.5, 0.85))
+
+	var motion := Vector2.ZERO
 	if pressing_away:
-		# Holding away from the wall: full directional leap across a gap/chimney
+		# Holding away from the wall: flash-teleport up & across the gap
 		wall_jump_lock_timer = WALL_JUMP_LOCK_TIME
+		motion = Vector2(last_wall_normal_x * 36.0, -WALL_TELEPORT_DIST_Y * 0.85)
 		velocity.x = last_wall_normal_x * WALL_JUMP_SPEED_X
-		velocity.y = WALL_JUMP_VELOCITY_Y
-		if animated_sprite:
-			animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+		velocity.y = -240.0
 	else:
-		# Clinging / holding toward the wall (or neutral): climb straight UP the wall without bouncing off!
-		wall_jump_lock_timer = WALL_CLIMB_LOCK_TIME
+		# Clinging / neutral: flash-teleport straight upward along the wall
+		wall_jump_lock_timer = 0.14
+		motion = Vector2(-last_wall_normal_x * 4.0, -WALL_TELEPORT_DIST_Y)
 		velocity.x = -last_wall_normal_x * WALL_CLIMB_PUSH_X
-		velocity.y = WALL_JUMP_VELOCITY_Y
-		if animated_sprite:
-			animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+		velocity.y = -210.0
+
+	_safe_teleport(motion)
+
+	if animated_sprite:
+		animated_sprite.flip_h = (last_wall_normal_x < 0.0)
 
 	current_state = State.JUMP
-	_play_sfx("jump", -5.0, 1.12)
-	_pulse_sprite_scale(Vector2(0.90, 1.12), 0.16)
+	_play_sfx("dodge", -5.0, 1.25)
+	_flash_sprite(Color(2.2, 2.5, 3.0, 1.0), 0.20)
+	_pulse_sprite_scale(Vector2(0.84, 1.18), 0.16)
+	if wall_dust_particles:
+		wall_dust_particles.position = Vector2(-last_wall_normal_x * 6.0, -14.0)
+		wall_dust_particles.emitting = true
 	if animated_sprite:
 		animated_sprite.stop()
-		if not pressing_away and animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_dash"):
+		if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_dash"):
 			animated_sprite.play("wall_dash")
 		else:
 			animated_sprite.play("jump")
@@ -585,21 +632,28 @@ func parry():
 func dodge():
 	var move_input = _get_horizontal_input()
 	if move_input != 0.0:
-		dodge_dir = move_input
+		dodge_dir = signf(move_input)
 	elif animated_sprite and animated_sprite.flip_h:
 		dodge_dir = -1.0
 	else:
 		dodge_dir = 1.0
 
+	_spawn_afterimage(Color(1.4, 0.95, 2.2, 0.85))
+	_safe_teleport(Vector2(dodge_dir * DASH_TELEPORT_DIST, 0.0))
+
 	change_state(State.DODGE)
 	is_dodging = true
-	dodge_timer = 0.50
+	dodge_timer = 0.22
 	is_invulnerable = true
-	invulnerable_timer = 0.50
-	_play_sfx("dodge", -5.0)
-	_pulse_sprite_scale(Vector2(1.10, 0.92), 0.20)
+	invulnerable_timer = 0.30
+	velocity.y = minf(velocity.y, 0.0)
+	_play_sfx("dodge", -4.0, 1.15)
+	_flash_sprite(Color(2.6, 2.2, 3.0, 1.0), 0.22)
+	_pulse_sprite_scale(Vector2(1.20, 0.86), 0.16)
 
 	if animated_sprite:
+		animated_sprite.flip_h = (dodge_dir < 0.0)
+		animated_sprite.speed_scale = 2.0
 		animated_sprite.stop()
 		animated_sprite.play("dodge")
 
@@ -661,6 +715,8 @@ func _on_frame_changed():
 			execute_mech_arm_aoe()
 
 func _on_animation_finished():
+	if animated_sprite:
+		animated_sprite.speed_scale = 1.0
 	if current_state in [State.ATTACK, State.MECH_ARM, State.PARRY, State.DODGE, State.HURT]:
 		is_attacking = false
 		is_dodging = false

@@ -6,8 +6,8 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
 uniform vec2 cam_top_left = vec2(0.0, 0.0);
 uniform vec2 cam_view_size = vec2(640.0, 360.0);
 
-// Ambient dungeon darkness tint (Ruin Valley deep purple-black shadow)
-uniform vec3 ambient_tint = vec3(0.22, 0.17, 0.30);
+// Bright moonlit Ravensfall ambient tint (faithful to The Fallen Crown)
+uniform vec3 ambient_tint = vec3(0.84, 0.88, 0.80);
 
 // Up to 16 light sources: xy = world pos, z = outer radius_2, w = intensity (0..1)
 uniform int light_count = 0;

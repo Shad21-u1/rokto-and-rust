@@ -2,8 +2,8 @@ extends Area2D
 
 signal defeated(enemy_node)
 
-@export var enemy_name: String = "SKELETON GUARD"
-@export_enum("skeleton_guard", "boss_overlord", "skeleton", "bat", "slime", "ceiling_slime") var enemy_type: String = "skeleton_guard"
+@export var enemy_name: String = "ABYSSAL DEMON"
+@export_enum("skeleton_guard", "boss_overlord", "skeleton", "bat", "slime", "ceiling_slime", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss") var enemy_type: String = "gothic_skeleton"
 @export var max_health: float = 105.0
 @export var is_main_boss: bool = false
 @export var patrol_range: float = 90.0
@@ -31,6 +31,7 @@ var hp_bar_bg: ColorRect = null
 @onready var label_node: Label = get_node_or_null("Label")
 
 const RV_DIR := "res://assets/sprites/ruin_valley/"
+const GP_DIR := "res://assets/sprites/gothic_pack/"
 
 func _ready() -> void:
 	origin_pos = position
@@ -92,16 +93,58 @@ func _setup_visuals() -> void:
 			anim_sprite.scale = Vector2(1.05, 1.05)
 			anim_sprite.position = Vector2(0, -4)
 			hit_radius = maxf(hit_radius, 18.0)
+		"gothic_skeleton":
+			_add_strip_anim(sf, "idle", GP_DIR + "skeleton_walk.png", 8, 9.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "skeleton_rise.png", 6, 11.0, false)
+			anim_sprite.scale = Vector2(0.95, 0.95)
+			anim_sprite.position = Vector2(0, -2)
+			hit_radius = maxf(hit_radius, 24.0)
+		"burning_ghoul":
+			_add_strip_anim(sf, "idle", GP_DIR + "burning_ghoul.png", 16, 13.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "burning_ghoul.png", 16, 18.0, true)
+			anim_sprite.scale = Vector2(0.95, 0.95)
+			anim_sprite.position = Vector2(0, -4)
+			hit_radius = maxf(hit_radius, 26.0)
+		"hell_hound":
+			_add_strip_anim(sf, "idle", GP_DIR + "hell_hound_idle.png", 6, 8.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "hell_hound_run.png", 5, 14.0, true)
+			anim_sprite.scale = Vector2(0.95, 0.95)
+			anim_sprite.position = Vector2(0, 6)
+			hit_radius = maxf(hit_radius, 24.0)
+		"ghost":
+			_add_strip_anim(sf, "idle", GP_DIR + "ghost_idle.png", 7, 8.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "ghost_attack.png", 4, 11.0, true)
+			anim_sprite.scale = Vector2(0.85, 0.85)
+			anim_sprite.position = Vector2(0, -2)
+			hit_radius = maxf(hit_radius, 24.0)
+		"wizard":
+			_add_strip_anim(sf, "idle", GP_DIR + "wizard.png", 15, 10.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "wizard.png", 15, 16.0, true)
+			anim_sprite.scale = Vector2(0.95, 0.95)
+			anim_sprite.position = Vector2(0, -4)
+			hit_radius = maxf(hit_radius, 28.0)
+		"flying_demon":
+			_add_strip_anim(sf, "idle", GP_DIR + "flying_demon_idle.png", 6, 9.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "flying_demon_attack.png", 11, 13.0, true)
+			anim_sprite.scale = Vector2(1.15, 1.15)
+			anim_sprite.position = Vector2(0, -4)
+			hit_radius = maxf(hit_radius, 42.0)
+		"nightmare_boss":
+			_add_strip_anim(sf, "idle", GP_DIR + "boss_nightmare_idle.png", 4, 8.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "boss_nightmare_gallop.png", 4, 12.0, true)
+			anim_sprite.scale = Vector2(1.15, 1.15)
+			anim_sprite.position = Vector2(0, -10)
+			hit_radius = maxf(hit_radius, 56.0)
 
 	anim_sprite.sprite_frames = sf
 	anim_sprite.play("idle")
 
 	if label_node:
-		if enemy_type in ["bat", "slime", "ceiling_slime", "skeleton"]:
+		if enemy_type in ["bat", "slime", "ceiling_slime", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard"]:
 			label_node.visible = false
 		else:
-			label_node.position = Vector2(-56, -58 if is_main_boss else -46)
-			label_node.size = Vector2(112, 24)
+			label_node.position = Vector2(-64, -64 if is_main_boss else -50)
+			label_node.size = Vector2(128, 24)
 			label_node.text = "%s (%d)" % [enemy_name, int(ceil(current_health))]
 			label_node.add_theme_font_size_override("font_size", 9 if is_main_boss else 8)
 
@@ -130,15 +173,16 @@ func _ensure_hp_bar() -> void:
 	hp_bar_bg = ColorRect.new()
 	hp_bar_bg.color = Color(0.08, 0.06, 0.12, 0.85)
 	hp_bar_bg.size = Vector2(36, 4)
-	hp_bar_bg.position = Vector2(-18, -32 if enemy_type == "skeleton_guard" else -22)
+	var is_miniboss := enemy_type in ["skeleton_guard", "flying_demon"]
+	hp_bar_bg.position = Vector2(-18, -36 if is_miniboss else -22)
 	add_child(hp_bar_bg)
 
 	hp_bar_fill = ColorRect.new()
-	hp_bar_fill.color = Color(0.9, 0.25, 0.45, 1.0) if enemy_type == "skeleton_guard" else Color(0.45, 0.9, 0.35, 1.0)
+	hp_bar_fill.color = Color(0.9, 0.25, 0.45, 1.0) if is_miniboss else Color(0.45, 0.9, 0.35, 1.0)
 	hp_bar_fill.size = Vector2(34, 2)
 	hp_bar_fill.position = Vector2(1, 1)
 	hp_bar_bg.add_child(hp_bar_fill)
-	hp_bar_bg.visible = (enemy_type == "skeleton_guard")
+	hp_bar_bg.visible = is_miniboss
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
@@ -177,18 +221,19 @@ func _physics_process(delta: float) -> void:
 		patrol_dir = 1.0
 	_set_facing(patrol_dir)
 
-	# Dash attack trigger for Skeleton Guard / Boss Overlord / Skeleton
-	if enemy_type in ["skeleton_guard", "boss_overlord", "skeleton"]:
+	# Dash attack trigger for elites, bosses & aggressive gothic mobs
+	if enemy_type in ["skeleton_guard", "boss_overlord", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss"]:
 		if player and is_instance_valid(player) and not player.get("is_dead"):
 			attack_cooldown -= delta
 			var dist := global_position.distance_to(player.global_position)
-			var aggro_range := 300.0 if is_main_boss else (200.0 if enemy_type == "skeleton_guard" else 140.0)
+			var aggro_range := 320.0 if is_main_boss else (220.0 if enemy_type in ["skeleton_guard", "flying_demon"] else 155.0)
 			if attack_cooldown <= 0.0 and dist < aggro_range:
 				_start_telegraph_dash(player.global_position.x)
 
 func _set_facing(dir_x: float) -> void:
 	if anim_sprite and absf(dir_x) > 0.05:
-		anim_sprite.flip_h = (dir_x < 0.0)
+		var faces_left_by_default := enemy_type in ["gothic_skeleton", "burning_ghoul", "hell_hound", "flying_demon", "nightmare_boss"]
+		anim_sprite.flip_h = (dir_x > 0.0) if faces_left_by_default else (dir_x < 0.0)
 
 func _restore_tint() -> void:
 	if not anim_sprite:
