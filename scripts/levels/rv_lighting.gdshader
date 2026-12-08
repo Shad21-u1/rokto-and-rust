@@ -6,8 +6,8 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
 uniform vec2 cam_top_left = vec2(0.0, 0.0);
 uniform vec2 cam_view_size = vec2(640.0, 360.0);
 
-// Bright moonlit Ravensfall ambient tint (faithful to The Fallen Crown)
-uniform vec3 ambient_tint = vec3(0.84, 0.88, 0.80);
+// Balanced gothic cathedral twilight ambient (cool recessed shadow so warm firelight & cool moonlight pop)
+uniform vec3 ambient_tint = vec3(0.60, 0.57, 0.74);
 
 // Up to 16 light sources: xy = world pos, z = outer radius_2, w = intensity (0..1)
 uniform int light_count = 0;
@@ -44,6 +44,6 @@ void fragment() {
 		}
 	}
 
-	vec3 light_factor = mix(ambient_tint, vec3(1.0) + accum_tint * 0.14, clamp(accum_light, 0.0, 1.0));
+	vec3 light_factor = mix(ambient_tint, vec3(0.96) + accum_tint * 0.28, clamp(accum_light, 0.0, 1.0));
 	COLOR = vec4(base.rgb * light_factor, base.a);
 }

@@ -3,7 +3,7 @@ extends Area2D
 signal defeated(enemy_node)
 
 @export var enemy_name: String = "ABYSSAL DEMON"
-@export_enum("skeleton_guard", "boss_overlord", "skeleton", "bat", "slime", "ceiling_slime", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss") var enemy_type: String = "gothic_skeleton"
+@export_enum("skeleton_guard", "boss_overlord", "skeleton", "bat", "slime", "ceiling_slime", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss", "undead_executioner", "mecha_golem", "hooded_knight", "wisp") var enemy_type: String = "gothic_skeleton"
 @export var max_health: float = 105.0
 @export var is_main_boss: bool = false
 @export var patrol_range: float = 90.0
@@ -32,6 +32,7 @@ var hp_bar_bg: ColorRect = null
 
 const RV_DIR := "res://assets/sprites/ruin_valley/"
 const GP_DIR := "res://assets/sprites/gothic_pack/"
+const KRONOVI_DIR := "res://assets/sprites/kronovi/"
 
 func _ready() -> void:
 	origin_pos = position
@@ -98,57 +99,104 @@ func _setup_visuals() -> void:
 			_add_strip_anim(sf, "attack", GP_DIR + "skeleton_rise.png", 6, 11.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -2)
-			hit_radius = maxf(hit_radius, 24.0)
+			hit_radius = 15.0
 		"burning_ghoul":
 			_add_strip_anim(sf, "idle", GP_DIR + "burning_ghoul.png", 16, 13.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "burning_ghoul.png", 16, 18.0, true)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -4)
-			hit_radius = maxf(hit_radius, 26.0)
+			hit_radius = 16.0
 		"hell_hound":
 			_add_strip_anim(sf, "idle", GP_DIR + "hell_hound_idle.png", 6, 8.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "hell_hound_run.png", 5, 14.0, true)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, 6)
-			hit_radius = maxf(hit_radius, 24.0)
+			hit_radius = 16.0
 		"ghost":
 			_add_strip_anim(sf, "idle", GP_DIR + "ghost_idle.png", 7, 8.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "ghost_attack.png", 4, 11.0, true)
 			anim_sprite.scale = Vector2(0.85, 0.85)
 			anim_sprite.position = Vector2(0, -2)
-			hit_radius = maxf(hit_radius, 24.0)
+			hit_radius = 15.0
 		"wizard":
 			_add_strip_anim(sf, "idle", GP_DIR + "wizard.png", 15, 10.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "wizard.png", 15, 16.0, true)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -4)
-			hit_radius = maxf(hit_radius, 28.0)
+			hit_radius = 16.0
 		"flying_demon":
 			_add_strip_anim(sf, "idle", GP_DIR + "flying_demon_idle.png", 6, 9.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "flying_demon_attack.png", 11, 13.0, true)
 			anim_sprite.scale = Vector2(1.15, 1.15)
 			anim_sprite.position = Vector2(0, -4)
-			hit_radius = maxf(hit_radius, 42.0)
+			hit_radius = 26.0
 		"nightmare_boss":
 			_add_strip_anim(sf, "idle", GP_DIR + "boss_nightmare_idle.png", 4, 8.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "boss_nightmare_gallop.png", 4, 12.0, true)
 			anim_sprite.scale = Vector2(1.15, 1.15)
 			anim_sprite.position = Vector2(0, -10)
-			hit_radius = maxf(hit_radius, 56.0)
+			hit_radius = 30.0
+		"undead_executioner":
+			_add_grid_anim(sf, "idle", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/idle2.png", 4, 2, 8, 9.0, true, 0)
+			_add_grid_anim(sf, "telegraph", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/skill1.png", 6, 2, 12, 16.0, true, 0)
+			_add_grid_anim(sf, "attack", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/attacking.png", 6, 3, 13, 18.0, true, 0)
+			anim_sprite.scale = Vector2(1.20, 1.20)
+			anim_sprite.position = Vector2(0, -18)
+			hit_radius = 30.0
+		"mecha_golem":
+			_add_grid_anim(sf, "idle", KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/PNG sheet/Character_sheet.png", 10, 10, 4, 7.0, true, 0)
+			_add_grid_anim(sf, "telegraph", KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/PNG sheet/Character_sheet.png", 10, 10, 8, 12.0, true, 1)
+			_add_grid_anim(sf, "attack", KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/PNG sheet/Character_sheet.png", 10, 10, 9, 14.0, true, 6)
+			anim_sprite.scale = Vector2(1.18, 1.18)
+			anim_sprite.position = Vector2(0, -10)
+			hit_radius = 26.0
+		"hooded_knight":
+			_add_strip_anim(sf, "idle", KRONOVI_DIR + "hooded_knight/hooded_knight_idle.png", 3, 7.0, true)
+			_add_strip_anim(sf, "attack", KRONOVI_DIR + "hooded_knight/hooded_knight_idle.png", 3, 14.0, true)
+			anim_sprite.scale = Vector2(1.15, 1.15)
+			anim_sprite.position = Vector2(0, -2)
+			hit_radius = 16.0
+		"wisp":
+			_add_strip_anim(sf, "idle", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/summonIdle.png", 4, 10.0, true)
+			anim_sprite.scale = Vector2(1.0, 1.0)
+			anim_sprite.position = Vector2(0, -4)
+			hit_radius = 13.0
 
 	anim_sprite.sprite_frames = sf
 	anim_sprite.play("idle")
 
 	if label_node:
-		if enemy_type in ["bat", "slime", "ceiling_slime", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard"]:
+		if enemy_type in ["bat", "slime", "ceiling_slime", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "hooded_knight", "wisp"]:
 			label_node.visible = false
 		else:
-			label_node.position = Vector2(-64, -64 if is_main_boss else -50)
-			label_node.size = Vector2(128, 24)
+			label_node.position = Vector2(-84, -84 if is_main_boss else -58)
+			label_node.size = Vector2(168, 18)
 			label_node.text = "%s (%d)" % [enemy_name, int(ceil(current_health))]
 			label_node.add_theme_font_size_override("font_size", 9 if is_main_boss else 8)
 
 	_ensure_hp_bar()
+
+func _add_grid_anim(sf: SpriteFrames, anim_name: String, path: String, cols: int, rows: int, max_frames: int, fps: float, looping: bool, start_row: int = 0) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var tex := load(path) as Texture2D
+	if not tex:
+		return
+	sf.add_animation(anim_name)
+	sf.set_animation_speed(anim_name, fps)
+	sf.set_animation_loop(anim_name, looping)
+	var fw := tex.get_width() / cols
+	var fh := tex.get_height() / rows
+	var added := 0
+	for r in range(start_row, rows):
+		for c in range(cols):
+			if added >= max_frames:
+				return
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2(c * fw, r * fh, fw, fh)
+			sf.add_frame(anim_name, at)
+			added += 1
 
 func _add_strip_anim(sf: SpriteFrames, anim_name: String, path: String, frames: int, fps: float, looping: bool) -> void:
 	if not ResourceLoader.exists(path):
@@ -173,7 +221,7 @@ func _ensure_hp_bar() -> void:
 	hp_bar_bg = ColorRect.new()
 	hp_bar_bg.color = Color(0.08, 0.06, 0.12, 0.85)
 	hp_bar_bg.size = Vector2(36, 4)
-	var is_miniboss := enemy_type in ["skeleton_guard", "flying_demon"]
+	var is_miniboss := enemy_type in ["skeleton_guard", "flying_demon", "mecha_golem"]
 	hp_bar_bg.position = Vector2(-18, -36 if is_miniboss else -22)
 	add_child(hp_bar_bg)
 
@@ -221,14 +269,20 @@ func _physics_process(delta: float) -> void:
 		patrol_dir = 1.0
 	_set_facing(patrol_dir)
 
-	# Dash attack trigger for elites, bosses & aggressive gothic mobs
-	if enemy_type in ["skeleton_guard", "boss_overlord", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss"]:
+	# Dash attack trigger for elites, bosses & aggressive gothic mobs (requires clear Line of Sight!)
+	if enemy_type in ["skeleton_guard", "boss_overlord", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss", "undead_executioner", "mecha_golem", "hooded_knight"]:
 		if player and is_instance_valid(player) and not player.get("is_dead"):
 			attack_cooldown -= delta
 			var dist := global_position.distance_to(player.global_position)
-			var aggro_range := 320.0 if is_main_boss else (220.0 if enemy_type in ["skeleton_guard", "flying_demon"] else 155.0)
-			if attack_cooldown <= 0.0 and dist < aggro_range:
+			var aggro_range := 260.0 if is_main_boss else (190.0 if enemy_type in ["skeleton_guard", "flying_demon", "mecha_golem"] else 135.0)
+			if attack_cooldown <= 0.0 and dist < aggro_range and _has_line_of_sight(player):
 				_start_telegraph_dash(player.global_position.x)
+
+func _has_line_of_sight(target: Node2D) -> bool:
+	var space := get_world_2d().direct_space_state
+	var q := PhysicsRayQueryParameters2D.create(global_position + Vector2(0.0, -14.0), target.global_position + Vector2(0.0, -14.0), 1)
+	var hit := space.intersect_ray(q)
+	return hit.is_empty()
 
 func _set_facing(dir_x: float) -> void:
 	if anim_sprite and absf(dir_x) > 0.05:
@@ -255,9 +309,11 @@ func _start_telegraph_dash(target_x: float) -> void:
 			sfx.play("boss_telegraph", -6.0)
 	if anim_sprite:
 		anim_sprite.modulate = Color(1.75, 1.35, 0.65, 1.0)
-		if anim_sprite.sprite_frames.has_animation("attack"):
+		if anim_sprite.sprite_frames.has_animation("telegraph"):
+			anim_sprite.play("telegraph")
+		elif anim_sprite.sprite_frames.has_animation("attack"):
 			anim_sprite.play("attack")
-	await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(0.45).timeout
 	if is_dead or not is_inside_tree():
 		return
 	is_telegraphing = false
@@ -265,11 +321,13 @@ func _start_telegraph_dash(target_x: float) -> void:
 	dash_timer = 0.44 if is_main_boss else 0.32
 	if anim_sprite:
 		anim_sprite.modulate = Color(1.4, 0.6, 0.6, 1.0)
+		if anim_sprite.sprite_frames.has_animation("attack"):
+			anim_sprite.play("attack")
 
 func _on_body_entered(body: Node) -> void:
 	if is_dead or not active:
 		return
-	if body and body.is_in_group("player") and body.has_method("take_damage"):
+	if body and body.is_in_group("player") and body.has_method("take_damage") and _has_line_of_sight(body):
 		body.take_damage(1.0, global_position)
 
 func take_damage(amount: float = 35.0) -> void:

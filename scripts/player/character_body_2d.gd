@@ -10,17 +10,19 @@ const CHARACTER_NAME = "Nabab AKA N'"
 # Combat stats
 const MAX_HEALTH: float = 5.0
 const ATTACK_DAMAGE: float = 35.0
-const ATTACK_RANGE: float = 95.0
+const ATTACK_RANGE: float = 46.0
 const MECH_ARM_DAMAGE: float = 55.0
-const MECH_ARM_RADIUS: float = 140.0
+const MECH_ARM_RADIUS: float = 96.0
 
 # Movement physics (matched to The Fallen Crown's deliberate Castlevania pace)
-const MOVE_SPEED: float = 150.0
+const MOVE_SPEED: float = 158.0
 const DODGE_SPEED: float = 110.0
 const DASH_TELEPORT_DIST: float = 96.0
 const WALL_TELEPORT_DIST_Y: float = 76.0
-const JUMP_VELOCITY: float = -395.0
-const GRAVITY: float = 1050.0
+const JUMP_VELOCITY: float = -430.0
+const DOUBLE_JUMP_VELOCITY: float = -385.0
+const MAX_AIR_JUMPS: int = 1
+const GRAVITY: float = 1020.0
 const ACCELERATION: float = 1600.0
 const FRICTION: float = 2400.0
 const AIR_ACCEL: float = 1100.0
@@ -84,6 +86,7 @@ var last_wall_normal_x: float = 0.0
 var wall_jump_lock_timer: float = 0.0
 var coyote_timer: float = 0.0
 var jump_buffer_timer: float = 0.0
+var air_jumps_remaining: int = MAX_AIR_JUMPS
 
 var slam_particles: CPUParticles2D = null
 var wall_dust_particles: CPUParticles2D = null
@@ -341,6 +344,7 @@ func _clamp_ground():
 	else:
 		if is_on_floor():
 			coyote_timer = COYOTE_TIME
+			air_jumps_remaining = MAX_AIR_JUMPS
 			if velocity.y > 0.0:
 				velocity.y = 0.0
 			if current_state in [State.JUMP, State.WALL_SLIDE]:
@@ -381,6 +385,7 @@ func _check_wall_stick():
 			elif current_state == State.JUMP and wall_jump_lock_timer <= 0.0 and pressing_into_wall:
 				last_wall_normal_x = wn.x
 				wall_coyote_timer = WALL_COYOTE_TIME
+				air_jumps_remaining = MAX_AIR_JUMPS
 				change_state(State.WALL_SLIDE)
 	elif current_state == State.WALL_SLIDE:
 		change_state(State.JUMP)
@@ -478,11 +483,14 @@ func _unhandled_input(event: InputEvent):
 		if can_jump():
 			jump()
 			return
+		if can_double_jump():
+			double_jump()
+			return
 
 	# Variable jump height on release
 	if (event is InputEventKey and event.is_released() and (event.keycode == KEY_SPACE or event.keycode == KEY_W)) or event.is_action_released("ui_up") or (InputMap.has_action("jump") and event.is_action_released("jump")):
 		if not use_flat_ground_clamp and velocity.y < -120.0:
-			velocity.y *= 0.55
+			velocity.y *= 0.65
 
 	# Dash / Dodge: Shift button (or M / C)
 	if (event is InputEventKey and event.is_pressed() and not event.is_echo() and (event.keycode == KEY_SHIFT or event.keycode == KEY_M or event.keycode == KEY_C)) or (InputMap.has_action("dodge") and event.is_action_pressed("dodge")):
@@ -514,6 +522,9 @@ func can_act() -> bool:
 func can_jump() -> bool:
 	return (_is_grounded() or coyote_timer > 0.0 or current_state in [State.IDLE, State.WALK, State.SPRINT]) and not controls_locked and not is_dead
 
+func can_double_jump() -> bool:
+	return not use_flat_ground_clamp and not _is_grounded() and air_jumps_remaining > 0 and current_state == State.JUMP and not controls_locked and not is_dead
+
 func can_wall_jump() -> bool:
 	return wall_jump_enabled and not _is_grounded() and (current_state == State.WALL_SLIDE or wall_coyote_timer > 0.0) and abs(last_wall_normal_x) > 0.5 and not controls_locked and not is_dead
 
@@ -524,15 +535,28 @@ func jump():
 	coyote_timer = 0.0
 	jump_buffer_timer = 0.0
 	if not use_flat_ground_clamp and _is_grounded() and _is_pressing_down():
-		# Dead Cells style drop-through one-way platform
-		position.y += 4.0
-		velocity.y = 45.0
+		# Dead Cells style drop-through one-way platform (push cleanly past 8px stone slab)
+		position.y += 6.0
+		velocity.y = 60.0
 		change_state(State.JUMP)
 		return
 	change_state(State.JUMP)
 	velocity.y = JUMP_VELOCITY
 	_play_sfx("jump", -5.0)
 	_pulse_sprite_scale(Vector2(0.88, 1.14), 0.14)
+	if animated_sprite:
+		animated_sprite.stop()
+		animated_sprite.play("jump")
+
+func double_jump():
+	air_jumps_remaining -= 1
+	jump_buffer_timer = 0.0
+	coyote_timer = 0.0
+	change_state(State.JUMP)
+	velocity.y = DOUBLE_JUMP_VELOCITY
+	_spawn_afterimage(Color(0.75, 0.92, 1.4, 0.72))
+	_play_sfx("jump", -6.0, 1.18)
+	_pulse_sprite_scale(Vector2(0.86, 1.16), 0.14)
 	if animated_sprite:
 		animated_sprite.stop()
 		animated_sprite.play("jump")
@@ -568,6 +592,7 @@ func wall_jump():
 	jump_buffer_timer = 0.0
 	coyote_timer = 0.0
 	wall_coyote_timer = 0.0
+	air_jumps_remaining = MAX_AIR_JUMPS
 	var move_input = _get_horizontal_input()
 	var pressing_away = (move_input != 0.0 and sign(move_input) == sign(last_wall_normal_x))
 
@@ -740,21 +765,31 @@ func _collect_damage_targets() -> Array:
 	return targets
 
 func check_sword_hit():
+	var space := get_world_2d().direct_space_state
+	var facing_dir := -1.0 if (animated_sprite and animated_sprite.flip_h) else 1.0
+	var hit_origin := global_position + Vector2(0.0, -16.0)
 	for b in _collect_damage_targets():
 		if is_instance_valid(b) and not b in current_attack_damaged:
 			if "is_dead" in b and b.is_dead:
 				continue
-			var extra_r := float(b.get("hit_radius")) if "hit_radius" in b else 0.0
+			var extra_r := float(b.get("hit_radius")) if "hit_radius" in b else 16.0
 			var to_boss_x: float = b.global_position.x - global_position.x
-			var is_facing := (to_boss_x > 0.0 and not animated_sprite.flip_h) or (to_boss_x < 0.0 and animated_sprite.flip_h)
-			var dx := absf(to_boss_x)
-			var dy := absf(b.global_position.y - (global_position.y - 16.0))
-			var edge_dist := maxf(0.0, Vector2(dx, dy).length() - extra_r)
-			if (is_facing or dx <= 40.0 + extra_r) and edge_dist <= ATTACK_RANGE:
+			var in_front := (to_boss_x * facing_dir) >= -6.0
+			var dx := maxf(0.0, absf(to_boss_x) - extra_r)
+			var dy := maxf(0.0, absf(b.global_position.y - hit_origin.y) - extra_r * 0.6)
+			if in_front and dx <= ATTACK_RANGE and dy <= 28.0:
+				var q := PhysicsRayQueryParameters2D.create(hit_origin, b.global_position + Vector2(0.0, -12.0), 1)
+				var wall_hit := space.intersect_ray(q)
+				if not wall_hit.is_empty():
+					continue
 				if b.has_method("take_damage"):
 					b.take_damage(ATTACK_DAMAGE + bonus_attack_damage)
 					current_attack_damaged.append(b)
 					_play_sfx("sword_hit", -3.0, randf_range(0.92, 1.08))
+					trigger_camera_shake(2.6, 0.09)
+					if deflect_particles:
+						deflect_particles.global_position = b.global_position + Vector2(0.0, -12.0)
+						deflect_particles.restart()
 
 func execute_mech_arm_aoe():
 	_play_sfx("mech_arm", -2.0)
