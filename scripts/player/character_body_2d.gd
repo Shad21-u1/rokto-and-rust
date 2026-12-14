@@ -736,7 +736,7 @@ func _on_frame_changed():
 		if animated_sprite.frame in [1, 2, 3]:
 			check_sword_hit()
 	elif current_state == State.MECH_ARM and animated_sprite.animation == "mech arm_1":
-		if animated_sprite.frame == 7:
+		if animated_sprite.frame == 5:
 			execute_mech_arm_aoe()
 
 func _on_animation_finished():
