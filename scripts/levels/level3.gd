@@ -48,7 +48,11 @@ var spike_cooldown: float = 0.0
 
 var lore_spots: Array = []
 var teleporter_spots: Array = []
-var interact_prompt: Label = null
+var interact_prompt: PanelContainer = null
+var interact_key_icon: TextureRect = null
+var interact_text_label: Label = null
+var key_tex_e: Texture2D = null
+var key_tex_f: Texture2D = null
 
 var warm_lights: Array = []
 var cool_lights: Array = []
@@ -284,14 +288,41 @@ func _setup_dead_cells_features() -> void:
 		rune.add_child(core)
 		add_child(rune)
 
-	interact_prompt = Label.new()
+	const KEYS_DIR := "res://assets/sprites/ui/pixel_keys/Tiles Black/"
+	key_tex_e = load(KEYS_DIR + "pxkb_e.png") if ResourceLoader.exists(KEYS_DIR + "pxkb_e.png") else null
+	key_tex_f = load(KEYS_DIR + "pxkb_f.png") if ResourceLoader.exists(KEYS_DIR + "pxkb_f.png") else null
+
+	interact_prompt = PanelContainer.new()
 	interact_prompt.visible = false
 	interact_prompt.z_index = 45
-	interact_prompt.add_theme_font_size_override("font_size", 10)
-	interact_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.55, 1.0))
-	interact_prompt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
-	interact_prompt.add_theme_constant_override("shadow_offset_x", 1)
-	interact_prompt.add_theme_constant_override("shadow_offset_y", 1)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.06, 0.14, 0.90)
+	sb.border_color = Color(0.58, 0.44, 0.82, 0.95)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 5
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	interact_prompt.add_theme_stylebox_override("panel", sb)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 4)
+	interact_prompt.add_child(hbox)
+
+	interact_key_icon = TextureRect.new()
+	interact_key_icon.custom_minimum_size = Vector2(12, 12)
+	interact_key_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	interact_key_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hbox.add_child(interact_key_icon)
+
+	interact_text_label = Label.new()
+	interact_text_label.add_theme_font_size_override("font_size", 8)
+	interact_text_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62, 1.0))
+	interact_text_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
+	interact_text_label.add_theme_constant_override("shadow_offset_x", 1)
+	interact_text_label.add_theme_constant_override("shadow_offset_y", 1)
+	hbox.add_child(interact_text_label)
 	add_child(interact_prompt)
 
 func _update_interact_prompt() -> void:
@@ -299,14 +330,20 @@ func _update_interact_prompt() -> void:
 		return
 	for lr in lore_spots:
 		if player.global_position.distance_to(lr["pos"]) < 54.0:
-			interact_prompt.text = "[E] EXAMINE LORE"
-			interact_prompt.position = lr["pos"] + Vector2(-46, -54)
+			interact_key_icon.texture = key_tex_e
+			interact_key_icon.visible = (key_tex_e != null)
+			interact_text_label.text = "EXAMINE LORE"
+			interact_prompt.reset_size()
+			interact_prompt.position = lr["pos"] + Vector2(-interact_prompt.size.x * 0.5, -56)
 			interact_prompt.visible = true
 			return
 	for tp in teleporter_spots:
 		if player.global_position.distance_to(tp["pos"]) < 56.0:
-			interact_prompt.text = "[F] TELEPORT" if teleporter_unlocked else "RUNE LOCKED (REACH KEEP)"
-			interact_prompt.position = tp["pos"] + Vector2(-52, -52)
+			interact_key_icon.texture = key_tex_f if teleporter_unlocked else null
+			interact_key_icon.visible = (teleporter_unlocked and key_tex_f != null)
+			interact_text_label.text = "TELEPORT" if teleporter_unlocked else "RUNE LOCKED (REACH KEEP)"
+			interact_prompt.reset_size()
+			interact_prompt.position = tp["pos"] + Vector2(-interact_prompt.size.x * 0.5, -54)
 			interact_prompt.visible = true
 			return
 	interact_prompt.visible = false
