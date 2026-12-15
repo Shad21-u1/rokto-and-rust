@@ -1,40 +1,21 @@
 class_name NababHudBar
 extends Control
 
-const HUD_TEX_PATH := "res://assets/sprites/ui/ui_game_hud.png"
+const HUD_FRAME := preload("res://assets/sprites/ui/nabab_v2_hud_frame.png")
+const HP_MASK := preload("res://assets/sprites/ui/nabab_v2_hud_fill_mask.png")
+const HP_SLOT := Rect2(13, 2, 22, 6)
+const HP_COLOR := Color("#cc1f34")
 
-const DRAIN_SHADER := """
-shader_type canvas_item;
-
-uniform float hp_ratio : hint_range(0.0, 1.0) = 1.0;
-uniform float flash_amt : hint_range(0.0, 1.0) = 0.0;
-
-void fragment() {
-	vec4 col = texture(TEXTURE, UV);
-	// Frame width is 64px in a 256px horizontal strip (4 frames)
-	float frame_x = mod(UV.x * 256.0, 64.0);
-	// Dark purple fill color in ui_game_hud.png is (69, 40, 60) -> (0.2706, 0.1569, 0.2353)
-	vec3 purple_target = vec3(0.2706, 0.1569, 0.2353);
-	if (col.a > 0.1 && frame_x >= 18.0 && distance(col.rgb, purple_target) < 0.05) {
-		float bar_t = clamp((frame_x - 18.0) / 17.0, 0.0, 1.0);
-		if (bar_t > hp_ratio) {
-			col.rgb = vec3(0.04, 0.02, 0.06);
-		} else if (flash_amt > 0.01) {
-			col.rgb = mix(col.rgb, vec3(0.95, 0.45, 0.85), flash_amt * 0.65);
-		}
-	} else if (col.a > 0.1 && flash_amt > 0.01) {
-		col.rgb = mix(col.rgb, vec3(1.0, 0.6, 0.7), flash_amt * 0.35);
-	}
-	COLOR = col;
-}
-"""
-
-var anim_sprite: AnimatedSprite2D = null
-var shader_mat: ShaderMaterial = null
 var current_ratio: float = 1.0
-var _hp_tween: Tween = null
-var _flash_tween: Tween = null
+var _target_ratio := 1.0
+var _frame: TextureRect
+var _hp_progress: TextureProgressBar
+var _hp_tween: Tween
+var _flash_tween: Tween
 var _base_pos: Vector2 = Vector2.ZERO
+var _rokto_ratio := 0.0
+var _mend_ready := false
+var _pulse := 0.0
 
 static func attach_to_hud(hud_root: Control, top_left_pos: Vector2 = Vector2(22.0, 16.0), hud_scale: Vector2 = Vector2(8.5, 8.0)) -> NababHudBar:
 	if not hud_root:
@@ -43,7 +24,6 @@ static func attach_to_hud(hud_root: Control, top_left_pos: Vector2 = Vector2(22.
 	if existing:
 		return existing
 
-	# Hide legacy text / heart container if present
 	var old_health := hud_root.get_node_or_null("HEALTH")
 	if old_health:
 		old_health.visible = false
@@ -59,72 +39,107 @@ static func attach_to_hud(hud_root: Control, top_left_pos: Vector2 = Vector2(22.
 	return bar
 
 func _build() -> void:
-	if not ResourceLoader.exists(HUD_TEX_PATH):
-		return
-	var tex := load(HUD_TEX_PATH) as Texture2D
-	if not tex:
-		return
+	set_process(false)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	size = HUD_FRAME.get_size()
 
-	var sf := SpriteFrames.new()
-	sf.remove_animation("default")
-	sf.add_animation("idle")
-	sf.set_animation_loop("idle", true)
-	sf.set_animation_speed("idle", 7.0)
-	for i in range(4):
-		var at := AtlasTexture.new()
-		at.atlas = tex
-		at.region = Rect2(i * 64 + 1, 1, 37, 17)
-		sf.add_frame("idle", at)
+	var backing := _add_texture_layer(HP_MASK)
+	backing.name = "HealthBacking"
+	backing.modulate = Color("#18151c")
 
-	var sh := Shader.new()
-	sh.code = DRAIN_SHADER
-	shader_mat = ShaderMaterial.new()
-	shader_mat.shader = sh
-	shader_mat.set_shader_parameter("hp_ratio", 1.0)
-	shader_mat.set_shader_parameter("flash_amt", 0.0)
+	# Crop the fill texture to its slot so percentages exclude the portrait.
+	var slot_texture := AtlasTexture.new()
+	slot_texture.atlas = HP_MASK
+	slot_texture.region = HP_SLOT
+	slot_texture.filter_clip = true
 
-	anim_sprite = AnimatedSprite2D.new()
-	anim_sprite.name = "HudAnim"
-	anim_sprite.sprite_frames = sf
-	anim_sprite.centered = false
-	anim_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	anim_sprite.material = shader_mat
-	anim_sprite.play("idle")
-	add_child(anim_sprite)
+	_hp_progress = TextureProgressBar.new()
+	_hp_progress.name = "HealthFill"
+	_hp_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_progress.texture_progress = slot_texture
+	_hp_progress.tint_progress = HP_COLOR
+	_hp_progress.fill_mode = TextureProgressBar.FILL_LEFT_TO_RIGHT
+	_hp_progress.max_value = 100.0
+	_hp_progress.step = 0.1
+	_hp_progress.value = 100.0
+	_hp_progress.position = HP_SLOT.position
+	_hp_progress.size = HP_SLOT.size
+	add_child(_hp_progress)
+
+	_frame = _add_texture_layer(HUD_FRAME)
+	_frame.name = "HealthFrame"
+
+func _add_texture_layer(texture: Texture2D) -> TextureRect:
+	var layer := TextureRect.new()
+	layer.texture = texture
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.size = size
+	add_child(layer)
+	return layer
+
+func set_rokto(current: float, max_val: float) -> void:
+	_rokto_ratio = clampf(current / max_val, 0.0, 1.0) if max_val > 0.0 else 0.0
+	_mend_ready = current >= 50.0
+	set_process(_rokto_ratio >= 1.0)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	_pulse = fmod(_pulse + delta * 5.0, TAU)
+	queue_redraw()
+
+func _draw() -> void:
+	# Use the HP slot's horizontal bounds and draw beneath the frame in screen pixels.
+	var meter_origin := Vector2(HP_SLOT.position.x, HUD_FRAME.get_height() + 1.0)
+	draw_set_transform(meter_origin, 0.0, Vector2.ONE / scale)
+	var width := roundf(HP_SLOT.size.x * scale.x)
+	var track := Rect2(0, 0, width, 6)
+	var fill := Color("ce123b")
+	if _rokto_ratio >= 1.0:
+		var intensity := 0.5 + 0.5 * sin(_pulse)
+		fill = Color("ff3934").lerp(Color("ffce58"), intensity)
+		draw_rect(track.grow(5), Color(1.0, 0.14, 0.05, 0.15 + intensity * 0.25))
+	draw_rect(track.grow(2), Color("190d1c"))
+	draw_rect(track, Color("49182a"))
+	if _rokto_ratio > 0.0:
+		var filled := width * _rokto_ratio
+		draw_rect(Rect2(0, 0, filled, 6), fill)
+		draw_rect(Rect2(0, 0, filled, 1), fill.lightened(0.5))
+	draw_rect(Rect2(floorf(width * 0.5), 0, 1, 6), Color("190d1c"))
+	if _mend_ready:
+		var tag := "Q: HEAL    T: BERSERK" if _rokto_ratio >= 1.0 else "Q: HEAL"
+		var font := get_theme_default_font()
+		draw_string_outline(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color("190d1c"))
+		draw_string(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffda98"))
 
 func set_health(current_hp: float, max_hp: float) -> void:
-	if not shader_mat:
+	if not _hp_progress:
 		return
 	var target_ratio := clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)
-	var took_damage := target_ratio < current_ratio - 0.001
+	if is_equal_approx(target_ratio, _target_ratio):
+		return
+	var took_damage := target_ratio < _target_ratio
+	_target_ratio = target_ratio
 
 	if _hp_tween and _hp_tween.is_valid():
 		_hp_tween.kill()
 	_hp_tween = create_tween()
-	_hp_tween.tween_method(
-		func(v: float):
-			current_ratio = v
-			if shader_mat:
-				shader_mat.set_shader_parameter("hp_ratio", v),
-		current_ratio,
-		target_ratio,
-		0.38
-	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_hp_tween.tween_method(_update_health_fill, current_ratio, _target_ratio, 0.38) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	if took_damage:
 		if _flash_tween and _flash_tween.is_valid():
 			_flash_tween.kill()
-		shader_mat.set_shader_parameter("flash_amt", 1.0)
-		_flash_tween = create_tween()
-		_flash_tween.tween_method(
-			func(v: float):
-				if shader_mat:
-					shader_mat.set_shader_parameter("flash_amt", v),
-			1.0,
-			0.0,
-			0.30
-		).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		# Gentle HUD hit nudge
+		_hp_progress.tint_progress = Color("#ff7487")
+		_frame.modulate = Color(1.6, 1.16, 1.2)
 		position = _base_pos + Vector2(-4.0, 2.0)
-		var pos_tw := create_tween()
-		pos_tw.tween_property(self, "position", _base_pos, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_flash_tween = create_tween().set_parallel()
+		_flash_tween.tween_property(_hp_progress, "tint_progress", HP_COLOR, 0.30) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_flash_tween.tween_property(_frame, "modulate", Color.WHITE, 0.30) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_flash_tween.tween_property(self, "position", _base_pos, 0.22) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _update_health_fill(ratio: float) -> void:
+	current_ratio = ratio
+	_hp_progress.value = ratio * 100.0

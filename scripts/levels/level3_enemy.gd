@@ -17,10 +17,15 @@ var is_dead: bool = false
 var origin_pos: Vector2 = Vector2.ZERO
 var patrol_dir: float = 1.0
 var attack_cooldown: float = 1.8
-var is_telegraphing: bool = false
-var is_dashing: bool = false
-var dash_dir: float = -1.0
-var dash_timer: float = 0.0
+enum State { PATROL, WINDUP, ATTACK, RECOVERY, STAGGERED }
+enum Attack { SLASH, SWEEP, SLAM, SHOT, SUMMON }
+
+var is_telegraphing: bool:
+	get:
+		return _state == State.WINDUP
+var is_dashing: bool:
+	get:
+		return _state == State.ATTACK and (_attack in [Attack.SWEEP, Attack.SLAM] or enemy_type == "hooded_knight")
 var hover_phase: float = 0.0
 
 var anim_sprite: AnimatedSprite2D = null
@@ -33,6 +38,8 @@ var hp_bar_bg: ColorRect = null
 const RV_DIR := "res://assets/sprites/ruin_valley/"
 const GP_DIR := "res://assets/sprites/gothic_pack/"
 const KRONOVI_DIR := "res://assets/sprites/kronovi/"
+const EXECUTIONER_DIR := KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/"
+const GOLEM_DIR := KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/"
 
 func _ready() -> void:
 	origin_pos = position
@@ -42,7 +49,6 @@ func _ready() -> void:
 		add_to_group("boss")
 	else:
 		add_to_group("enemies")
-	body_entered.connect(_on_body_entered)
 	_setup_visuals()
 
 func _setup_visuals() -> void:
@@ -81,22 +87,25 @@ func _setup_visuals() -> void:
 			hit_radius = maxf(hit_radius, 22.0)
 		"bat":
 			_add_strip_anim(sf, "idle", RV_DIR + "sp_bat.png", 8, 12.0, true)
+			_add_strip_anim(sf, "attack", RV_DIR + "sp_bat.png", 8, 18.0, false)
 			anim_sprite.scale = Vector2(0.82, 0.82)
 			anim_sprite.position = Vector2(0, 2)
 			hit_radius = maxf(hit_radius, 20.0)
 		"slime":
 			_add_strip_anim(sf, "idle", RV_DIR + "sp_slime.png", 7, 9.0, true)
+			_add_strip_anim(sf, "attack", RV_DIR + "sp_slime.png", 7, 16.0, false)
 			anim_sprite.scale = Vector2(1.05, 1.05)
 			anim_sprite.position = Vector2(0, 1)
 			hit_radius = maxf(hit_radius, 18.0)
 		"ceiling_slime":
 			_add_strip_anim(sf, "idle", RV_DIR + "sp_slime_ceiling.png", 7, 9.0, true)
+			_add_strip_anim(sf, "attack", RV_DIR + "sp_slime_ceiling.png", 7, 16.0, false)
 			anim_sprite.scale = Vector2(1.05, 1.05)
 			anim_sprite.position = Vector2(0, -4)
 			hit_radius = maxf(hit_radius, 18.0)
 		"gothic_skeleton":
 			_add_strip_anim(sf, "idle", GP_DIR + "skeleton_walk.png", 8, 9.0, true)
-			_add_strip_anim(sf, "attack", GP_DIR + "skeleton_rise.png", 6, 11.0, false)
+			_add_strip_anim(sf, "attack", RV_DIR + "sp_skeleton_attack.png", 17, 20.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -2)
 			hit_radius = 15.0
@@ -114,13 +123,13 @@ func _setup_visuals() -> void:
 			hit_radius = 16.0
 		"ghost":
 			_add_strip_anim(sf, "idle", GP_DIR + "ghost_idle.png", 7, 8.0, true)
-			_add_strip_anim(sf, "attack", GP_DIR + "ghost_attack.png", 4, 11.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "ghost_attack.png", 4, 11.0, false)
 			anim_sprite.scale = Vector2(0.85, 0.85)
 			anim_sprite.position = Vector2(0, -2)
 			hit_radius = 15.0
 		"wizard":
 			_add_strip_anim(sf, "idle", GP_DIR + "wizard.png", 15, 10.0, true)
-			_add_strip_anim(sf, "attack", GP_DIR + "wizard.png", 15, 16.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "wizard.png", 15, 20.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -4)
 			hit_radius = 16.0
@@ -137,29 +146,34 @@ func _setup_visuals() -> void:
 			anim_sprite.position = Vector2(0, -10)
 			hit_radius = 30.0
 		"undead_executioner":
-			_add_grid_anim(sf, "idle", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/idle2.png", 4, 2, 8, 9.0, true, 0)
-			_add_grid_anim(sf, "telegraph", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/skill1.png", 6, 2, 12, 16.0, true, 0)
-			_add_grid_anim(sf, "attack", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/attacking.png", 6, 3, 13, 18.0, true, 0)
+			_add_grid_anim(sf, "idle", EXECUTIONER_DIR + "idle2.png", 4, 2, 8, 9.0, true, 0)
+			_add_grid_anim(sf, "sweep", EXECUTIONER_DIR + "skill1.png", 6, 2, 12, 16.0, false)
+			_add_grid_anim(sf, "attack", EXECUTIONER_DIR + "attacking.png", 6, 3, 13, 18.0, false)
+			_add_grid_anim(sf, "summon", EXECUTIONER_DIR + "summon.png", 4, 2, 8, 11.0, false)
+			_add_grid_anim(sf, "death", EXECUTIONER_DIR + "death.png", 10, 2, 20, 15.0, false)
 			anim_sprite.scale = Vector2(1.20, 1.20)
 			anim_sprite.position = Vector2(0, -18)
 			hit_radius = 30.0
 		"mecha_golem":
-			_add_grid_anim(sf, "idle", KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/PNG sheet/Character_sheet.png", 10, 10, 4, 7.0, true, 0)
-			_add_grid_anim(sf, "telegraph", KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/PNG sheet/Character_sheet.png", 10, 10, 8, 12.0, true, 1)
-			_add_grid_anim(sf, "attack", KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/PNG sheet/Character_sheet.png", 10, 10, 9, 14.0, true, 6)
+			_add_grid_anim(sf, "idle", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 4, 7.0, true, 0)
+			_add_grid_anim(sf, "telegraph", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 8, 12.0, true, 1)
+			_add_grid_anim(sf, "attack", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 9, 14.0, false, 6)
+			_add_grid_anim(sf, "shoot", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 8, 14.0, false, 1)
 			anim_sprite.scale = Vector2(1.18, 1.18)
 			anim_sprite.position = Vector2(0, -10)
 			hit_radius = 26.0
 		"hooded_knight":
 			_add_strip_anim(sf, "idle", KRONOVI_DIR + "hooded_knight/hooded_knight_idle.png", 3, 7.0, true)
-			_add_strip_anim(sf, "attack", KRONOVI_DIR + "hooded_knight/hooded_knight_idle.png", 3, 14.0, true)
+			_add_strip_anim(sf, "attack", KRONOVI_DIR + "hooded_knight/hooded_knight_attack.png", 1, 14.0, false)
 			anim_sprite.scale = Vector2(1.15, 1.15)
 			anim_sprite.position = Vector2(0, -2)
 			hit_radius = 16.0
 		"wisp":
-			_add_strip_anim(sf, "idle", KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/summonIdle.png", 4, 10.0, true)
+			_add_strip_anim(sf, "idle", EXECUTIONER_DIR + "summonIdle.png", 4, 10.0, true)
+			_add_strip_anim(sf, "attack", EXECUTIONER_DIR + "summonIdle.png", 4, 13.0, false)
 			anim_sprite.scale = Vector2(1.0, 1.0)
 			anim_sprite.position = Vector2(0, -4)
+			_add_strip_anim(sf, "death", GP_DIR + "enemy_death.png", 9, 16.0, false)
 			hit_radius = 13.0
 
 	anim_sprite.sprite_frames = sf
@@ -232,108 +246,386 @@ func _ensure_hp_bar() -> void:
 	hp_bar_bg.add_child(hp_bar_fill)
 	hp_bar_bg.visible = is_miniboss
 
-func _physics_process(delta: float) -> void:
-	if is_dead:
+var is_staggered: bool = false
+var stagger_timer: float = 0.0
+var _hit_flash: Tween
+var _state := State.PATROL
+var _state_time := 0.0
+var _attack_duration := 0.0
+var _windup_duration := 0.5
+var _attack_dir := 1.0
+var _attack := Attack.SLASH
+var _next_alternate := false
+var _phase_two := false
+var _summoned := false
+var _cleaves := 0
+var _strike_spent := false
+var _attack_frames := 1
+
+func apply_stagger(duration: float = 1.5) -> void:
+	if is_dead or not active or duration <= 0.0:
 		return
-	if not active:
+	if _state == State.ATTACK and _attack == Attack.SUMMON and not _summoned:
+		_summoned = true
+		_spawn_wraiths()
+	_state = State.STAGGERED
+	_state_time = 0.0
+	is_staggered = true
+	stagger_timer = duration
+	_play_idle()
+	_set_tint(Color(2.0, 1.65, 0.82))
+	queue_redraw()
+
+func _physics_process(delta: float) -> void:
+	if is_dead or not active:
 		return
 
-	if enemy_type == "bat":
+	var player := get_tree().get_first_node_in_group("player") as Node2D
+	if is_instance_valid(player) and player.get("is_dead"):
+		player = null
+	_state_time += delta
+
+	match _state:
+		State.PATROL:
+			_update_patrol(delta, player)
+		State.WINDUP:
+			if _state_time >= _windup_duration:
+				_begin_attack()
+			else:
+				_update_telegraph()
+		State.ATTACK:
+			_update_attack(delta, player)
+		State.RECOVERY:
+			if _state_time >= (0.25 if _phase_two else 0.5):
+				_resume_patrol()
+		State.STAGGERED:
+			stagger_timer = maxf(0.0, stagger_timer - delta)
+			if stagger_timer <= 0.0:
+				is_staggered = false
+				_resume_patrol()
+
+func _update_patrol(delta: float, player: Node2D) -> void:
+	if enemy_type in ["bat", "wisp"]:
 		hover_phase += delta * 4.2
 		position.y = origin_pos.y + sin(hover_phase) * 9.0
 
-	var player := get_tree().get_first_node_in_group("player")
-	if is_dashing:
-		position.x += dash_dir * dash_speed * delta
-		position.x = clampf(position.x, origin_pos.x - patrol_range * 1.4, origin_pos.x + patrol_range * 1.4)
-		_set_facing(dash_dir)
-		dash_timer -= delta
-		if dash_timer <= 0.0:
-			is_dashing = false
-			attack_cooldown = 1.65 if is_main_boss else 2.2
-			_restore_tint()
-			if anim_sprite and anim_sprite.sprite_frames.has_animation("idle"):
-				anim_sprite.play("idle")
+	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	if enemy_type == "undead_executioner" and _phase_two and not _summoned:
+		var target_x := player.global_position.x if player else global_position.x + patrol_dir
+		_begin_windup(Attack.SUMMON, target_x)
 		return
 
-	if is_telegraphing:
+	var aggro_range := 135.0
+	if enemy_type in ["skeleton_guard", "flying_demon"]:
+		aggro_range = 190.0
+	elif is_main_boss or enemy_type in ["undead_executioner", "mecha_golem", "wizard"]:
+		aggro_range = 260.0
+
+	if not player:
+		_patrol(delta)
+		return
+	var offset := player.global_position - global_position
+	if offset.length() > aggro_range or not _has_line_of_sight(player):
+		_patrol(delta)
 		return
 
-	# Patrol within range
-	position.x += patrol_dir * move_speed * delta
+	var attack := Attack.SLASH
+	match enemy_type:
+		"wizard":
+			attack = Attack.SHOT
+		"mecha_golem":
+			attack = Attack.SHOT if _next_alternate else Attack.SLAM
+		"undead_executioner":
+			if _cleaves >= (2 if _phase_two else 1):
+				attack = Attack.SWEEP
+
+	var direction := -1.0 if offset.x < 0.0 else 1.0
+	_set_facing(direction)
+	if attack == Attack.SHOT:
+		var min_distance := 75.0 if enemy_type == "wizard" else 65.0
+		var max_distance := 205.0 if enemy_type == "wizard" else 225.0
+		var retreat_limit := origin_pos.x - direction * patrol_range * 1.4
+		var can_retreat := (position.x - retreat_limit) * direction > 0.5
+		if absf(offset.x) < min_distance and can_retreat:
+			_move_horizontal(-direction * move_speed * delta)
+		elif absf(offset.x) > max_distance:
+			_move_horizontal(direction * move_speed * delta)
+		elif attack_cooldown <= 0.0:
+			_begin_windup(attack, player.global_position.x)
+	elif absf(offset.x) > _attack_reach(attack) or absf(offset.y) > _strike_height():
+		_move_horizontal(direction * move_speed * delta)
+	elif attack_cooldown <= 0.0:
+		_begin_windup(attack, player.global_position.x)
+
+func _patrol(delta: float) -> void:
+	position.x = clampf(position.x + patrol_dir * move_speed * delta,
+		origin_pos.x - patrol_range, origin_pos.x + patrol_range)
 	if position.x >= origin_pos.x + patrol_range:
-		position.x = origin_pos.x + patrol_range
 		patrol_dir = -1.0
 	elif position.x <= origin_pos.x - patrol_range:
-		position.x = origin_pos.x - patrol_range
 		patrol_dir = 1.0
 	_set_facing(patrol_dir)
 
-	# Dash attack trigger for elites, bosses & aggressive gothic mobs (requires clear Line of Sight!)
-	if enemy_type in ["skeleton_guard", "boss_overlord", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss", "undead_executioner", "mecha_golem", "hooded_knight"]:
-		if player and is_instance_valid(player) and not player.get("is_dead"):
-			attack_cooldown -= delta
-			var dist := global_position.distance_to(player.global_position)
-			var aggro_range := 260.0 if is_main_boss else (190.0 if enemy_type in ["skeleton_guard", "flying_demon", "mecha_golem"] else 135.0)
-			if attack_cooldown <= 0.0 and dist < aggro_range and _has_line_of_sight(player):
-				_start_telegraph_dash(player.global_position.x)
+func _move_horizontal(distance: float) -> void:
+	var leash := patrol_range * 1.4
+	position.x = clampf(position.x + distance, origin_pos.x - leash, origin_pos.x + leash)
+
+func _begin_windup(attack: Attack, target_x: float) -> void:
+	_state = State.WINDUP
+	_state_time = 0.0
+	_attack = attack
+	_attack_dir = -1.0 if target_x < global_position.x else 1.0
+	_windup_duration = 0.55 if attack in [Attack.SLAM, Attack.SUMMON] else 0.5
+	if _phase_two and attack == Attack.SLASH:
+		_windup_duration = 0.45
+	_set_facing(_attack_dir)
+	_play_idle()
+	if anim_sprite.sprite_frames.has_animation("telegraph"):
+		anim_sprite.play("telegraph")
+	anim_sprite.pause()
+	if enemy_type in ["skeleton_guard", "boss_overlord"]:
+		var sfx := get_node_or_null("/root/SfxSynth")
+		if sfx and sfx.has_method("play"):
+			sfx.play("boss_telegraph", -6.0)
+	if _hit_flash and _hit_flash.is_valid():
+		_hit_flash.kill()
+	_update_telegraph()
+
+func _update_telegraph() -> void:
+	var flash := 0.5 + 0.5 * cos(_state_time * TAU * 5.0)
+	anim_sprite.modulate = Color(1.8, 0.52, 0.43).lerp(Color(2.1, 1.65, 0.67), flash)
+	queue_redraw()
+
+func _draw() -> void:
+	if _state != State.WINDUP or is_dead or not active:
+		return
+	var spark := Vector2(_attack_dir * (hit_radius + 6.0), -24.0)
+	var size_px := 6.0 + 4.0 * _state_time / _windup_duration
+	draw_colored_polygon(PackedVector2Array([
+		spark + Vector2(0.0, -size_px), spark + Vector2(size_px, 0.0),
+		spark + Vector2(0.0, size_px), spark + Vector2(-size_px, 0.0),
+	]), Color("ed493f"))
+	draw_line(spark - Vector2(0.0, size_px * 0.75), spark + Vector2(0.0, size_px * 0.75), Color("ffdf78"), 2.0)
+	draw_line(spark - Vector2(size_px * 0.58, 0.0), spark + Vector2(size_px * 0.58, 0.0), Color("fff1a9"), 2.0)
+
+func _begin_attack() -> void:
+	_state = State.ATTACK
+	_state_time = 0.0
+	_strike_spent = false
+	if enemy_type == "mecha_golem":
+		_next_alternate = not _next_alternate
+	elif enemy_type == "undead_executioner":
+		if _attack == Attack.SWEEP:
+			_cleaves = 0
+		elif _attack == Attack.SLASH:
+			_cleaves += 1
+	queue_redraw()
+	_restore_tint()
+
+	var animation := &"attack"
+	match _attack:
+		Attack.SWEEP:
+			animation = &"sweep"
+		Attack.SUMMON:
+			animation = &"summon"
+		Attack.SHOT:
+			if enemy_type == "mecha_golem":
+				animation = &"shoot"
+	_attack_duration = 0.36
+	_attack_frames = 1
+	var frames := anim_sprite.sprite_frames
+	if frames.has_animation(animation):
+		_attack_frames = frames.get_frame_count(animation)
+		if _attack_frames > 1:
+			var fps := frames.get_animation_speed(animation)
+			if _phase_two and _attack == Attack.SLASH:
+				fps *= 1.28
+			_attack_duration = _attack_frames / fps
+		anim_sprite.play(animation)
+		anim_sprite.pause()
+		anim_sprite.set_frame_and_progress(0, 0.0)
+	_set_facing(_attack_dir)
+
+func _update_attack(delta: float, player: Node2D) -> void:
+	var progress := minf(_state_time / _attack_duration, 1.0)
+	var frame := mini(floori(progress * _attack_frames), _attack_frames - 1)
+	if anim_sprite.animation != &"idle":
+		anim_sprite.frame = frame
+	match _attack:
+		Attack.SHOT:
+			var release_frame := 4 if enemy_type == "mecha_golem" else 6
+			if not _strike_spent and frame >= mini(release_frame, _attack_frames - 1) and player:
+				_strike_spent = true
+				_fire_projectile(player)
+		Attack.SUMMON:
+			if not _strike_spent and progress >= 0.75:
+				_strike_spent = true
+				_summoned = true
+				_spawn_wraiths()
+		_:
+			if _attack == Attack.SWEEP and frame >= 3 and frame <= 7:
+				_move_horizontal(_attack_dir * dash_speed * 1.35 * delta)
+			elif _attack == Attack.SLAM and frame >= 2 and frame <= 5:
+				_move_horizontal(_attack_dir * dash_speed * 0.85 * delta)
+			elif enemy_type == "hooded_knight" and progress >= 0.18 and progress < 0.52:
+				_move_horizontal(_attack_dir * dash_speed * 0.70 * delta)
+			if not _strike_spent and _is_strike_frame(frame, progress):
+				_try_strike(player)
+
+	# Player damage can synchronously stagger this enemy through the parry callback.
+	if _state == State.ATTACK and not is_dead and progress >= 1.0:
+		_state = State.RECOVERY
+		_state_time = 0.0
+		attack_cooldown = 0.0
+		_play_idle()
+		_set_facing(_attack_dir)
+
+func _is_strike_frame(frame: int, progress: float) -> bool:
+	match enemy_type:
+		"skeleton", "gothic_skeleton":
+			return frame >= 7 and frame <= 11
+		"hooded_knight":
+			return progress >= 0.30 and progress <= 0.60
+		"undead_executioner":
+			if _attack == Attack.SWEEP:
+				return frame >= 4 and frame <= 7
+			return frame >= 5 and frame <= 8
+		"mecha_golem":
+			return frame >= 4 and frame <= 6
+	return progress >= 0.25 and progress <= 0.60
+
+func _attack_reach(attack: Attack) -> float:
+	match attack:
+		Attack.SLAM:
+			return hit_radius + 43.0
+		Attack.SWEEP:
+			return hit_radius + 60.0
+	if enemy_type == "undead_executioner":
+		return hit_radius + 34.0
+	if enemy_type == "hooded_knight":
+		return hit_radius + 23.0
+	return hit_radius + 18.0
+
+func _strike_height() -> float:
+	return 45.0 if enemy_type in ["mecha_golem", "undead_executioner"] else 30.0
+
+func _try_strike(player: Node2D) -> void:
+	if not player or not player.has_method("take_damage"):
+		return
+	var relative := player.global_position - global_position
+	var forward := relative.x * _attack_dir
+	if forward < 0.0 or forward > _attack_reach(_attack) or absf(relative.y) > _strike_height():
+		return
+	if _has_line_of_sight(player):
+		_strike_spent = true
+		player.call("take_damage", 1.0, global_position, self)
+
+func _fire_projectile(player: Node2D) -> void:
+	var shot := ParryProjectile.new()
+	shot.caster = self
+	shot.target = player
+	var muzzle := global_position + Vector2(_attack_dir * (hit_radius + 2.0), -12.0)
+	var aim := player.global_position + Vector2(0.0, -10.0)
+	shot.velocity = muzzle.direction_to(aim) * (155.0 if enemy_type == "mecha_golem" else 110.0)
+	if shot.velocity.is_zero_approx():
+		shot.velocity = Vector2(_attack_dir * 110.0, 0.0)
+	var frames := SpriteFrames.new()
+	if enemy_type == "mecha_golem":
+		_add_grid_anim(frames, "fly", GOLEM_DIR + "weapon PNG/arm_projectile_glowing.png", 3, 3, 9, 12.0, true)
+	else:
+		_add_strip_anim(frames, "fly", GP_DIR + "fireball.png", 3, 12.0, true)
+	var sprite := AnimatedSprite2D.new()
+	sprite.sprite_frames = frames
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.scale = Vector2(0.55, 0.55) if enemy_type == "mecha_golem" else Vector2.ONE
+	sprite.flip_h = shot.velocity.x < 0.0
+	shot.add_child(sprite)
+	sprite.play("fly")
+	get_parent().add_child(shot)
+	shot.global_position = muzzle
+
+func _spawn_wraiths() -> void:
+	for side in [-1.0, 1.0]:
+		var wraith = get_script().new()
+		wraith.enemy_type = "wisp"
+		wraith.enemy_name = "WRAITH"
+		wraith.max_health = 35.0
+		wraith.move_speed = 45.0
+		wraith.patrol_range = 75.0
+		wraith.position = position + Vector2(side * 48.0, -27.0)
+		wraith.collision_layer = collision_layer
+		wraith.collision_mask = collision_mask
+		var hurtbox := CollisionShape2D.new()
+		var circle := CircleShape2D.new()
+		circle.radius = 13.0
+		hurtbox.shape = circle
+		wraith.add_child(hurtbox)
+		get_parent().add_child(wraith)
+
+func _resume_patrol() -> void:
+	_state = State.PATROL
+	_state_time = 0.0
+	_restore_tint()
+	_play_idle()
+
+func _play_idle() -> void:
+	if anim_sprite and anim_sprite.sprite_frames.has_animation("idle"):
+		anim_sprite.play("idle")
 
 func _has_line_of_sight(target: Node2D) -> bool:
 	var space := get_world_2d().direct_space_state
 	var q := PhysicsRayQueryParameters2D.create(global_position + Vector2(0.0, -14.0), target.global_position + Vector2(0.0, -14.0), 1)
 	var hit := space.intersect_ray(q)
-	return hit.is_empty()
+	return hit.is_empty() or hit.get("collider") == target
 
 func _set_facing(dir_x: float) -> void:
 	if anim_sprite and absf(dir_x) > 0.05:
 		var faces_left_by_default := enemy_type in ["gothic_skeleton", "burning_ghoul", "hell_hound", "flying_demon", "nightmare_boss"]
+		if enemy_type == "gothic_skeleton" and _state == State.ATTACK:
+			faces_left_by_default = false
 		anim_sprite.flip_h = (dir_x > 0.0) if faces_left_by_default else (dir_x < 0.0)
 
-func _restore_tint() -> void:
-	if not anim_sprite:
-		return
+func _base_tint() -> Color:
 	if is_main_boss or enemy_type == "boss_overlord":
-		anim_sprite.modulate = Color(1.12, 0.72, 0.78, 1.0)
-	elif enemy_type == "skeleton_guard":
-		anim_sprite.modulate = Color(0.92, 0.85, 1.15, 1.0)
-	else:
-		anim_sprite.modulate = Color.WHITE
+		return Color(1.12, 0.72, 0.78)
+	if enemy_type == "skeleton_guard":
+		return Color(0.92, 0.85, 1.15)
+	return Color.WHITE
 
-func _start_telegraph_dash(target_x: float) -> void:
-	is_telegraphing = true
-	dash_dir = 1.0 if target_x >= global_position.x else -1.0
-	_set_facing(dash_dir)
-	if enemy_type in ["skeleton_guard", "boss_overlord"]:
-		var sfx := get_node_or_null("/root/SfxSynth")
-		if sfx and sfx.has_method("play"):
-			sfx.play("boss_telegraph", -6.0)
+func _set_tint(color: Color) -> void:
+	if _hit_flash and _hit_flash.is_valid():
+		_hit_flash.kill()
 	if anim_sprite:
-		anim_sprite.modulate = Color(1.75, 1.35, 0.65, 1.0)
-		if anim_sprite.sprite_frames.has_animation("telegraph"):
-			anim_sprite.play("telegraph")
-		elif anim_sprite.sprite_frames.has_animation("attack"):
-			anim_sprite.play("attack")
-	await get_tree().create_timer(0.45).timeout
-	if is_dead or not is_inside_tree():
-		return
-	is_telegraphing = false
-	is_dashing = true
-	dash_timer = 0.44 if is_main_boss else 0.32
-	if anim_sprite:
-		anim_sprite.modulate = Color(1.4, 0.6, 0.6, 1.0)
-		if anim_sprite.sprite_frames.has_animation("attack"):
-			anim_sprite.play("attack")
+		anim_sprite.modulate = color
 
-func _on_body_entered(body: Node) -> void:
-	if is_dead or not active:
-		return
-	if body and body.is_in_group("player") and body.has_method("take_damage") and _has_line_of_sight(body):
-		body.take_damage(1.0, global_position)
+func _restore_tint() -> void:
+	_set_tint(_base_tint())
+
+func _show_crit() -> void:
+	var popup := Label.new()
+	popup.text = "CRIT!"
+	popup.add_theme_color_override("font_color", Color("ffde56"))
+	popup.add_theme_color_override("font_outline_color", Color("431420"))
+	popup.add_theme_constant_override("outline_size", 4)
+	popup.z_index = 50
+	get_parent().add_child(popup)
+	popup.global_position = global_position - Vector2(popup.get_minimum_size().x * 0.5, 76)
+	var rise := popup.create_tween()
+	rise.tween_property(popup, "position:y", -24.0, 0.65).as_relative()
+	rise.parallel().tween_property(popup, "modulate:a", 0.0, 0.35).set_delay(0.30)
+	rise.finished.connect(popup.queue_free)
 
 func take_damage(amount: float = 35.0) -> void:
 	if is_dead or not active:
 		return
+	if is_staggered:
+		amount *= 2.0
+		is_staggered = false
+		_restore_tint()
+		_show_crit()
 	current_health = maxf(0.0, current_health - amount)
+	if enemy_type == "undead_executioner" and current_health < max_health * 0.5:
+		_phase_two = true
 	if label_node and label_node.visible:
 		label_node.text = "%s (%d)" % [enemy_name, int(ceil(current_health))]
 	if hp_bar_bg and hp_bar_fill:
@@ -342,11 +634,12 @@ func take_damage(amount: float = 35.0) -> void:
 
 	_spawn_damage_popup(amount)
 
-	if anim_sprite:
-		var tw := create_tween()
+	if anim_sprite and _state != State.WINDUP:
+		if _hit_flash and _hit_flash.is_valid():
+			_hit_flash.kill()
+		_hit_flash = create_tween()
 		anim_sprite.modulate = Color(2.6, 2.6, 2.6, 1.0)
-		var target_col := Color(1.12, 0.72, 0.78, 1.0) if (is_main_boss or enemy_type == "boss_overlord") else (Color(0.92, 0.85, 1.15, 1.0) if enemy_type == "skeleton_guard" else Color.WHITE)
-		tw.tween_property(anim_sprite, "modulate", target_col, 0.16)
+		_hit_flash.tween_property(anim_sprite, "modulate", _base_tint(), 0.16)
 
 	if current_health <= 0.0:
 		_die()
@@ -369,14 +662,85 @@ func _spawn_damage_popup(amount: float) -> void:
 
 func _die() -> void:
 	is_dead = true
-	monitoring = false
+	set_deferred("monitoring", false)
 	set_deferred("monitorable", false)
+	_restore_tint()
+	queue_redraw()
 	if is_main_boss:
 		var sfx := get_node_or_null("/root/SfxSynth")
 		if sfx and sfx.has_method("play"):
 			sfx.play("boss_defeat", -2.0)
 	emit_signal("defeated", self)
+	if anim_sprite and anim_sprite.sprite_frames.has_animation("death"):
+		anim_sprite.play("death")
+		anim_sprite.animation_finished.connect(queue_free, CONNECT_ONE_SHOT)
+		return
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2(1.25, 0.2), 0.25)
 	tw.parallel().tween_property(self, "modulate:a", 0.0, 0.25)
 	tw.finished.connect(queue_free)
+
+
+class ParryProjectile extends Area2D:
+	const HIT_RADIUS := 18.0
+	const REFLECTED_DAMAGE := 140.0
+
+	var caster: Area2D
+	var target: Node2D
+	var velocity := Vector2.ZERO
+	var reflected := false
+	var lifetime := 3.0
+
+	func _ready() -> void:
+		collision_layer = 0
+		collision_mask = 0
+		monitoring = false
+		monitorable = false
+
+	# The player receives this projectile as the damage source for the parry callback.
+	func apply_stagger(_duration: float = 1.5) -> void:
+		if reflected or not is_instance_valid(caster):
+			return
+		reflected = true
+		lifetime = 3.0
+		velocity = global_position.direction_to(_caster_center()) * velocity.length() * 1.8
+		var sprite := get_child(0) as AnimatedSprite2D
+		sprite.modulate = Color(1.3, 1.85, 1.25)
+		sprite.flip_h = velocity.x < 0.0
+
+	func _physics_process(delta: float) -> void:
+		lifetime -= delta
+		if lifetime <= 0.0 or not is_instance_valid(caster) or caster.get("is_dead"):
+			queue_free()
+			return
+		var victim: Node2D = caster if reflected else target
+		if not is_instance_valid(victim) or victim.get("is_dead"):
+			queue_free()
+			return
+
+		var center := _caster_center() if reflected else victim.global_position + Vector2(0.0, -10.0)
+		if reflected:
+			velocity = global_position.direction_to(center) * velocity.length()
+			(get_child(0) as AnimatedSprite2D).flip_h = velocity.x < 0.0
+		var next_position := global_position + velocity * delta
+		var query := PhysicsRayQueryParameters2D.create(global_position, next_position, 1)
+		var wall := get_world_2d().direct_space_state.intersect_ray(query)
+		if not wall.is_empty() and wall.get("collider") != victim:
+			queue_free()
+			return
+
+		var closest := Geometry2D.get_closest_point_to_segment(center, global_position, next_position)
+		var radius := maxf(HIT_RADIUS, float(caster.get("hit_radius"))) if reflected else HIT_RADIUS
+		global_position = next_position
+		if closest.distance_squared_to(center) > radius * radius:
+			return
+		if reflected:
+			caster.call("take_damage", REFLECTED_DAMAGE)
+			queue_free()
+		elif victim.has_method("take_damage"):
+			victim.call("take_damage", 1.0, global_position, self)
+			if not reflected:
+				queue_free()
+
+	func _caster_center() -> Vector2:
+		return caster.global_position + Vector2(0.0, -12.0)

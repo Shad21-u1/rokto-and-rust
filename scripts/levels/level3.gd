@@ -473,8 +473,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_E and player and is_instance_valid(player) and not player.get("controls_locked"):
 			for lr in lore_spots:
 				if player.global_position.distance_to(lr["pos"]) < 52.0:
-					_run_boss_dialogue(lr["lines"], func(): pass)
 					get_viewport().set_input_as_handled()
+					_run_boss_dialogue(lr["lines"], func(): pass)
 					return
 		elif event.keycode == KEY_F and teleporter_unlocked and player and is_instance_valid(player) and not player.get("controls_locked"):
 			for i in range(teleporter_spots.size()):
@@ -489,7 +489,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if boss_defeated and event is InputEventKey and event.pressed and not event.is_echo():
 		if event.keycode == KEY_R:
 			get_tree().reload_current_scene()
-		elif event.keycode == KEY_M and ResourceLoader.exists("res://scenes/ui/main_menu.tscn"):
+		elif event.keycode == KEY_ESCAPE and ResourceLoader.exists("res://scenes/ui/main_menu.tscn"):
+			get_viewport().set_input_as_handled()
 			get_tree().change_scene_to_file("res://scenes/ui/main_menu.tscn")
 
 func _check_zone_triggers() -> void:
@@ -555,6 +556,17 @@ func _check_zone_triggers() -> void:
 		)
 
 func _connect_gameplay() -> void:
+	if player and "lore_in_range" in player:
+		player.lore_in_range = func() -> bool:
+			for spot in lore_spots:
+				if player.global_position.distance_to(spot["pos"]) < 52.0:
+					return true
+			return false
+	if player and player.has_method("on_enemy_killed"):
+		var killed := Callable(player, "on_enemy_killed").unbind(1)
+		for enemy in find_children("*", "Node", true, false):
+			if enemy.has_signal("defeated") and not enemy.is_connected("defeated", killed):
+				enemy.connect("defeated", killed)
 	if player and player.has_signal("health_changed"):
 		player.health_changed.connect(_on_player_health_changed)
 	if player and player.has_signal("player_died"):
@@ -636,7 +648,7 @@ func _on_main_boss_defeated(_node: Node) -> void:
 		{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Impossible... my scythe shattered by a lone shadow..."},
 		{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "The Cathedral yields to you, Nabab. Claim your dawn."}
 	], func():
-		_update_objective("VICTORY! ACT 1 CATHEDRAL CLEARED  (PRESS [R] TO REPLAY | [M] MAIN MENU)")
+		_update_objective("VICTORY! ACT 1 CATHEDRAL CLEARED  (PRESS [R] TO REPLAY | [ESC] MAIN MENU)")
 		_flash_status("VICTORY! YOU CONQUERED THE UNDEAD EXECUTIONER!")
 	)
 
@@ -1262,6 +1274,10 @@ func _setup_hud_hearts() -> void:
 	var hud_root := get_node_or_null("CANVASSES/Canvas/HUDSYSTEMPROTOTYPE") as Control
 	if hud_root:
 		nabab_hud_bar = NababHudBarScript.attach_to_hud(hud_root, Vector2(22.0, 16.0), Vector2(8.5, 8.0))
+		if nabab_hud_bar and player and player.has_signal("rokto_changed"):
+			if not player.rokto_changed.is_connected(nabab_hud_bar.set_rokto):
+				player.rokto_changed.connect(nabab_hud_bar.set_rokto)
+			nabab_hud_bar.set_rokto(player.rokto, player.MAX_ROKTO)
 		if nabab_hud_bar and player and "current_health" in player and "MAX_HEALTH" in player:
 			nabab_hud_bar.set_health(player.current_health, player.MAX_HEALTH)
 

@@ -1,6 +1,7 @@
 extends CharacterBody2D
 
 signal health_changed(current_hp, max_hp)
+signal rokto_changed(current: float, max_val: float)
 signal player_died
 
 @onready var animated_sprite: AnimatedSprite2D = $AnimatedSprite2D
@@ -49,7 +50,8 @@ enum State {
 	MECH_ARM,
 	PARRY,
 	HURT,
-	DEAD
+	DEAD,
+	HEAL
 }
 
 var current_state: State = State.IDLE
@@ -68,7 +70,15 @@ var is_taunting: bool = false
 var dodge_timer: float = 0.0
 var dodge_dir: float = 1.0
 var attack_timer: float = 0.0
-var mech_arm_cooldown: float = 0.0
+const MAX_ROKTO := 100.0
+var rokto: float = 0.0
+var dash_cooldown: float = 0.0
+var is_berserk: bool = false
+var berserk_timer: float = 0.0
+var lore_in_range: Callable
+var _aura_color := Color.WHITE
+var _hitstop_timer: SceneTreeTimer
+var _burst_pending := false
 
 # Combat targets
 var current_attack_damaged: Array = []
@@ -281,13 +291,14 @@ func _physics_process(delta: float):
 				else:
 					change_state(State.JUMP)
 
-		State.ATTACK, State.MECH_ARM, State.PARRY:
+		State.ATTACK, State.MECH_ARM, State.PARRY, State.HEAL:
 			if _is_grounded():
 				velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, AIR_ACCEL * 0.5 * delta)
 			attack_timer -= delta
 			if attack_timer <= 0.0:
+				_finish_burst()
 				is_attacking = false
 				is_taunting = false
 				if _is_grounded():
@@ -401,8 +412,17 @@ func _update_timers(delta: float):
 		if invulnerable_timer <= 0.0 and current_state != State.DODGE:
 			is_invulnerable = false
 
-	if mech_arm_cooldown > 0.0:
-		mech_arm_cooldown -= delta
+	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	if is_berserk:
+		berserk_timer = maxf(0.0, berserk_timer - delta)
+		if berserk_timer == 0.0:
+			is_berserk = false
+			if purple_glow_sprite:
+				purple_glow_sprite.self_modulate = _aura_color
+			match current_state:
+				State.IDLE: play_anim("idle")
+				State.WALK: play_anim("walk")
+				State.SPRINT: play_anim("sprint")
 
 	if wall_coyote_timer > 0.0:
 		wall_coyote_timer -= delta
@@ -471,8 +491,15 @@ func _handle_wall_slide_movement(_delta: float):
 		animated_sprite.flip_h = (last_wall_normal_x < 0.0)
 
 func _unhandled_input(event: InputEvent):
-	if controls_locked or is_dead or current_state == State.DEAD:
+	if controls_locked or is_dead or current_state in [State.DEAD, State.HEAL]:
 		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo():
+		# Children can receive unhandled input before the level.
+		if event.keycode == KEY_E and lore_in_range.is_valid() and lore_in_range.call():
+			return
+		if event.keycode == KEY_Q:
+			blood_mend()
+			return
 
 	# Jump press & buffer: Space button (or W / ui_up)
 	if (event is InputEventKey and event.is_pressed() and not event.is_echo() and (event.keycode == KEY_SPACE or event.keycode == KEY_W)) or event.is_action_pressed("ui_up") or (InputMap.has_action("jump") and event.is_action_pressed("jump")):
@@ -504,11 +531,10 @@ func _unhandled_input(event: InputEvent):
 			attack()
 			return
 
-	# Mech Arm Overdrive: T or K
+	# Berserk: T or K
 	if (InputMap.has_action("mech arm_1") and event.is_action_pressed("mech arm_1")) or (event is InputEventKey and event.is_pressed() and not event.is_echo() and (event.keycode == KEY_T or event.keycode == KEY_K)):
-		if can_act() and mech_arm_cooldown <= 0.0:
-			use_mech_arm()
-			return
+		use_mech_arm()
+		return
 
 	# Parry Shield: RMB or E
 	if (event is InputEventMouseButton and event.is_pressed() and event.button_index == MOUSE_BUTTON_RIGHT) or (event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_E) or (InputMap.has_action("parry") and event.is_action_pressed("parry")):
@@ -640,7 +666,7 @@ func attack():
 	_pulse_sprite_scale(Vector2(1.06, 0.96), 0.18)
 	if animated_sprite:
 		animated_sprite.stop()
-		animated_sprite.play("sword")
+		play_anim("sword")
 
 func parry():
 	change_state(State.PARRY)
@@ -655,6 +681,9 @@ func parry():
 		animated_sprite.play("parry")
 
 func dodge():
+	if not is_berserk and dash_cooldown > 0.0:
+		return
+	dash_cooldown = 0.0 if is_berserk else 0.75
 	var move_input = _get_horizontal_input()
 	if move_input != 0.0:
 		dodge_dir = signf(move_input)
@@ -682,15 +711,45 @@ func dodge():
 		animated_sprite.stop()
 		animated_sprite.play("dodge")
 
+func add_rokto(delta: float) -> void:
+	rokto = clampf(rokto + delta, 0.0, MAX_ROKTO)
+	rokto_changed.emit(rokto, MAX_ROKTO)
+
+func blood_mend() -> void:
+	if rokto < 50.0 or current_health >= MAX_HEALTH or not can_act() or not _is_grounded():
+		return
+	add_rokto(-50.0)
+	jump_buffer_timer = 0.0
+	attack_timer = 0.45
+	change_state(State.HEAL)
+	current_health = minf(MAX_HEALTH, current_health + 1.0)
+	health_changed.emit(current_health, MAX_HEALTH)
+	_play_sfx("key_pickup", -5.0, 1.3)
+
+func on_enemy_killed() -> void:
+	if is_berserk:
+		berserk_timer += 1.5
+
 func use_mech_arm():
+	if not can_act() or is_berserk or rokto < MAX_ROKTO:
+		return
+	add_rokto(-MAX_ROKTO)
+	is_berserk = true
+	berserk_timer = 7.0
+	dash_cooldown = 0.0
+	if purple_glow_sprite:
+		_aura_color = purple_glow_sprite.self_modulate
+		purple_glow_sprite.self_modulate = Color(3.0, 0.08, 0.22)
+	_burst_pending = true
 	change_state(State.MECH_ARM)
 	is_taunting = true
 	attack_timer = 1.15
-	mech_arm_cooldown = 1.5
 	_pulse_sprite_scale(Vector2(0.95, 1.06), 0.20)
-	if animated_sprite:
-		animated_sprite.stop()
-		animated_sprite.play("mech arm_1")
+
+func _finish_burst() -> void:
+	if current_state == State.MECH_ARM and _burst_pending:
+		_burst_pending = false
+		execute_mech_arm_aoe()
 
 func change_state(new_state: State):
 	current_state = new_state
@@ -699,11 +758,11 @@ func change_state(new_state: State):
 
 	match new_state:
 		State.IDLE:
-			animated_sprite.play("idle")
+			play_anim("idle")
 		State.WALK:
-			animated_sprite.play("walk")
+			play_anim("walk")
 		State.SPRINT:
-			animated_sprite.play("sprint")
+			play_anim("sprint")
 		State.JUMP:
 			animated_sprite.play("jump")
 		State.WALL_SLIDE:
@@ -721,9 +780,11 @@ func change_state(new_state: State):
 		State.DODGE:
 			animated_sprite.play("dodge")
 		State.ATTACK:
-			animated_sprite.play("sword")
+			play_anim("sword")
 		State.MECH_ARM:
-			animated_sprite.play("mech arm_1")
+			play_anim("berserk_activate" if animated_sprite.sprite_frames.has_animation("berserk_activate") else "mech arm_1")
+		State.HEAL:
+			play_anim("heal")
 		State.PARRY:
 			animated_sprite.play("parry")
 		State.HURT:
@@ -732,14 +793,15 @@ func change_state(new_state: State):
 			animated_sprite.play("dead")
 
 func _on_frame_changed():
-	if current_state == State.ATTACK and animated_sprite.animation == "sword":
+	if current_state == State.ATTACK and animated_sprite.animation in [&"sword", &"berserk_attack"]:
 		if animated_sprite.frame in [1, 2, 3]:
 			check_sword_hit()
-	elif current_state == State.MECH_ARM and animated_sprite.animation == "mech arm_1":
-		if animated_sprite.frame == 5:
-			execute_mech_arm_aoe()
+	elif current_state == State.MECH_ARM and animated_sprite.animation in [&"mech arm_1", &"berserk_activate"]:
+		if animated_sprite.frame == mini(5, animated_sprite.sprite_frames.get_frame_count(animated_sprite.animation) - 1):
+			_finish_burst()
 
 func _on_animation_finished():
+	_finish_burst()
 	if animated_sprite:
 		animated_sprite.speed_scale = 1.0
 	if current_state in [State.ATTACK, State.MECH_ARM, State.PARRY, State.DODGE, State.HURT]:
@@ -782,8 +844,9 @@ func check_sword_hit():
 				var wall_hit := space.intersect_ray(q)
 				if not wall_hit.is_empty():
 					continue
-				if b.has_method("take_damage"):
-					b.take_damage(ATTACK_DAMAGE + bonus_attack_damage)
+				if b.has_method("take_damage") and ("active" not in b or b.active):
+					b.take_damage((ATTACK_DAMAGE + bonus_attack_damage) * (2.0 if is_berserk else 1.0))
+					add_rokto(15.0)
 					current_attack_damaged.append(b)
 					_play_sfx("sword_hit", -3.0, randf_range(0.92, 1.08))
 					trigger_camera_shake(2.6, 0.09)
@@ -837,8 +900,26 @@ func _trigger_deflect_feedback():
 	tw.parallel().tween_property(self, "deflect_ring_alpha", 0.0, 0.26)
 	tw.finished.connect(func(): deflect_ring_active = false)
 
-func take_damage(_amount = 1.0, from_pos = Vector2.ZERO):
+func _parry_hitstop() -> void:
+	Engine.time_scale = 0.05
+	var timer := get_tree().create_timer(0.055, true, false, true)
+	_hitstop_timer = timer
+	await timer.timeout
+	if _hitstop_timer == timer:
+		_hitstop_timer = null
+		Engine.time_scale = 1.0
+
+func _exit_tree() -> void:
+	_hitstop_timer = null
+	Engine.time_scale = 1.0
+
+func take_damage(_amount = 1.0, from_pos = Vector2.ZERO, attacker: Node = null):
 	if current_state == State.PARRY and not is_dead and current_state != State.DEAD:
+		add_rokto(40.0)
+		dash_cooldown = 0.0
+		_parry_hitstop()
+		if is_instance_valid(attacker) and attacker.has_method("apply_stagger"):
+			attacker.apply_stagger(1.5)
 		is_invulnerable = true
 		invulnerable_timer = 0.45
 		_trigger_deflect_feedback()
@@ -867,6 +948,8 @@ func take_damage(_amount = 1.0, from_pos = Vector2.ZERO):
 		change_state(State.HURT)
 
 func die():
+	_hitstop_timer = null
+	Engine.time_scale = 1.0
 	is_dead = true
 	current_health = 0.0
 	change_state(State.DEAD)
@@ -879,6 +962,14 @@ func unlock_controls():
 	controls_locked = false
 
 func play_anim(anim_name: String):
+	if is_berserk and animated_sprite and animated_sprite.sprite_frames:
+		var alternate := ""
+		match anim_name:
+			"idle": alternate = "berserk_idle"
+			"walk", "sprint": alternate = "berserk_move"
+			"sword": alternate = "berserk_attack"
+		if not alternate.is_empty() and animated_sprite.sprite_frames.has_animation(alternate):
+			anim_name = alternate
 	if animated_sprite and animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation(anim_name):
 		animated_sprite.play(anim_name)
 
