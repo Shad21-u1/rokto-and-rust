@@ -13,7 +13,9 @@ var _hp_progress: TextureProgressBar
 var _hp_tween: Tween
 var _flash_tween: Tween
 var _base_pos: Vector2 = Vector2.ZERO
+var _rokto := 0.0
 var _rokto_ratio := 0.0
+var _current_hp := 5.0
 var _mend_ready := false
 var _pulse := 0.0
 
@@ -78,6 +80,7 @@ func _add_texture_layer(texture: Texture2D) -> TextureRect:
 	return layer
 
 func set_rokto(current: float, max_val: float) -> void:
+	_rokto = current
 	_rokto_ratio = clampf(current / max_val, 0.0, 1.0) if max_val > 0.0 else 0.0
 	_mend_ready = current >= 50.0
 	set_process(_rokto_ratio >= 1.0)
@@ -105,13 +108,27 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, filled, 6), fill)
 		draw_rect(Rect2(0, 0, filled, 1), fill.lightened(0.5))
 	draw_rect(Rect2(floorf(width * 0.5), 0, 1, 6), Color("190d1c"))
-	if _mend_ready:
-		var tag := "Q: HEAL    T: BERSERK" if _rokto_ratio >= 1.0 else "Q: HEAL"
+	var t_hint := ""
+	if _rokto >= 100.0:
+		t_hint = "T: BLOOD OVERDRIVE!"
+	elif _current_hp > 1.0:
+		t_hint = "T: SACRIFICE (1 HP)"
+	var tag := ""
+	if _mend_ready and not t_hint.is_empty():
+		tag = "Q: HEAL    " + t_hint
+	elif _mend_ready:
+		tag = "Q: HEAL"
+	else:
+		tag = t_hint
+	if not tag.is_empty():
 		var font := get_theme_default_font()
+		var hint_col := Color("ff6b7a") if (_rokto < 100.0 and not _mend_ready) else Color("ffda98")
 		draw_string_outline(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color("190d1c"))
-		draw_string(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffda98"))
+		draw_string(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hint_col)
 
 func set_health(current_hp: float, max_hp: float) -> void:
+	_current_hp = current_hp
+	queue_redraw()
 	if not _hp_progress:
 		return
 	var target_ratio := clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)

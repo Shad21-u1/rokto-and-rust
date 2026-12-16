@@ -8,6 +8,7 @@ uniform vec2 cam_view_size = vec2(640.0, 360.0);
 
 // Balanced gothic cathedral twilight ambient (cool recessed shadow so warm firelight & cool moonlight pop)
 uniform vec3 ambient_tint = vec3(0.60, 0.57, 0.74);
+uniform float berserk_tint : hint_range(0.0, 1.0) = 0.0;
 
 // Up to 16 light sources: xy = world pos, z = outer radius_2, w = intensity (0..1)
 uniform int light_count = 0;
@@ -44,6 +45,16 @@ void fragment() {
 		}
 	}
 
-	vec3 light_factor = mix(ambient_tint, vec3(0.96) + accum_tint * 0.28, clamp(accum_light, 0.0, 1.0));
-	COLOR = vec4(base.rgb * light_factor, base.a);
+	vec3 base_col = base.rgb;
+	vec3 eff_ambient = ambient_tint;
+	vec3 lit_peak = vec3(0.96) + accum_tint * 0.28;
+	if (berserk_tint > 0.0) {
+		float luma = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+		vec3 obsidian_noir = vec3(luma * 0.52, luma * 0.42, luma * 0.46);
+		base_col = mix(base.rgb, obsidian_noir, berserk_tint * 0.82);
+		eff_ambient = mix(ambient_tint, vec3(0.28, 0.03, 0.05), berserk_tint);
+		lit_peak = mix(lit_peak, vec3(1.05, 0.34, 0.38) + accum_tint * 0.22, berserk_tint * 0.70);
+	}
+	vec3 light_factor = mix(eff_ambient, lit_peak, clamp(accum_light, 0.0, 1.0));
+	COLOR = vec4(base_col * light_factor, base.a);
 }

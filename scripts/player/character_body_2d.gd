@@ -2,6 +2,7 @@ extends CharacterBody2D
 
 signal health_changed(current_hp, max_hp)
 signal rokto_changed(current: float, max_val: float)
+signal berserk_state_changed(active: bool)
 signal player_died
 
 @onready var animated_sprite: AnimatedSprite2D = $AnimatedSprite2D
@@ -75,15 +76,19 @@ var rokto: float = 0.0
 var dash_cooldown: float = 0.0
 var is_berserk: bool = false:
 	set(value):
+		var changed := (is_berserk != value)
 		is_berserk = value
 		if purple_glow_sprite:
 			purple_glow_sprite.visible = value
 		if _outline_material:
 			_outline_material.set_shader_parameter("outline_color", BERSERK_OUTLINE if value else NORMAL_OUTLINE)
+		if changed:
+			berserk_state_changed.emit(value)
 var berserk_timer: float = 0.0
 var lore_in_range: Callable
 var _hitstop_timer: SceneTreeTimer
 var _burst_pending := false
+var _crescent_spawned_on_swing := false
 
 # Combat targets
 var current_attack_damaged: Array = []
@@ -246,6 +251,8 @@ func _physics_process(delta: float):
 	if purple_glow_sprite and is_berserk:
 		var glow_pulse := 0.92 + 0.08 * sin(Time.get_ticks_msec() * 0.003)
 		purple_glow_sprite.scale = Vector2(glow_pulse, glow_pulse)
+	if current_state != State.ATTACK:
+		_crescent_spawned_on_swing = false
 
 	if _deflect_spark_time > 0.0:
 		_deflect_spark_time = maxf(0.0, _deflect_spark_time - delta)
@@ -705,8 +712,14 @@ func dodge():
 	else:
 		dodge_dir = 1.0
 
-	_spawn_afterimage(Color(1.4, 0.95, 2.2, 0.85))
+	var start_pos := global_position
+	if not is_berserk:
+		_spawn_afterimage(Color(1.4, 0.95, 2.2, 0.85))
 	_safe_teleport(Vector2(dodge_dir * DASH_TELEPORT_DIST, 0.0))
+	var end_pos := global_position
+
+	if is_berserk:
+		_execute_crimson_dash_slash(start_pos, end_pos)
 
 	change_state(State.DODGE)
 	is_dodging = true
@@ -715,7 +728,7 @@ func dodge():
 	invulnerable_timer = 0.30
 	velocity.y = minf(velocity.y, 0.0)
 	_play_sfx("dodge", -4.0, 1.15)
-	_flash_sprite(Color(2.6, 2.2, 3.0, 1.0), 0.22)
+	_flash_sprite(Color(2.6, 0.45, 0.65, 1.0) if is_berserk else Color(2.6, 2.2, 3.0, 1.0), 0.22)
 	_pulse_sprite_scale(Vector2(1.20, 0.86), 0.16)
 
 	if animated_sprite:
@@ -723,6 +736,50 @@ func dodge():
 		animated_sprite.speed_scale = 2.0
 		animated_sprite.stop()
 		animated_sprite.play("dodge")
+
+func _execute_crimson_dash_slash(start_pos: Vector2, end_pos: Vector2) -> void:
+	if animated_sprite and animated_sprite.sprite_frames and get_parent():
+		var tex := animated_sprite.sprite_frames.get_frame_texture(animated_sprite.animation, animated_sprite.frame)
+		if tex:
+			for i in range(4):
+				var t := float(i) / 3.0
+				var ghost := Sprite2D.new()
+				ghost.texture = tex
+				ghost.flip_h = (dodge_dir < 0.0)
+				ghost.global_position = start_pos.lerp(end_pos, t) + animated_sprite.position * scale
+				ghost.scale = scale * animated_sprite.scale
+				ghost.modulate = Color(2.4, 0.16, 0.28, 0.88 - t * 0.18)
+				ghost.z_index = z_index - 1
+				ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				get_parent().add_child(ghost)
+				var tw := ghost.create_tween()
+				tw.tween_property(ghost, "modulate:a", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				tw.finished.connect(ghost.queue_free)
+
+	var seg_a := start_pos + Vector2(0.0, -18.0)
+	var seg_b := end_pos + Vector2(0.0, -18.0)
+	var hit_any := false
+	var dash_damaged: Array = []
+	for b in _collect_damage_targets():
+		if not is_instance_valid(b) or b in dash_damaged:
+			continue
+		if "is_dead" in b and b.is_dead:
+			continue
+		if not b.has_method("take_damage") or ("active" in b and not b.active):
+			continue
+		var closest := Geometry2D.get_closest_point_to_segment(b.global_position, seg_a, seg_b)
+		var closest_feet := Geometry2D.get_closest_point_to_segment(b.global_position, start_pos, end_pos)
+		var dist := minf(b.global_position.distance_to(closest), b.global_position.distance_to(closest_feet))
+		if dist <= 26.0:
+			b.take_damage(30.0)
+			dash_damaged.append(b)
+			hit_any = true
+			if deflect_particles:
+				deflect_particles.global_position = b.global_position + Vector2(0.0, -12.0)
+				deflect_particles.restart()
+	if hit_any:
+		_play_sfx("crit_hit", -2.5)
+		trigger_camera_shake(3.4, 0.10)
 
 func add_rokto(delta: float) -> void:
 	rokto = clampf(rokto + delta, 0.0, MAX_ROKTO)
@@ -742,20 +799,91 @@ func blood_mend() -> void:
 func on_enemy_killed() -> void:
 	if is_berserk:
 		berserk_timer += 1.5
+		current_health = minf(MAX_HEALTH, current_health + 1.0)
+		health_changed.emit(current_health, MAX_HEALTH)
+		_pop_floating_label("+1 BLOOD HEAL", Color(1.0, 0.28, 0.38))
 
 func use_mech_arm():
-	if not can_act() or is_berserk or rokto < MAX_ROKTO:
+	if not can_act() or is_berserk:
 		return
-	add_rokto(-MAX_ROKTO)
+	var duration := 0.0
+	if rokto >= 100.0:
+		add_rokto(-100.0)
+		duration = 7.5
+	elif current_health > 1.0:
+		current_health -= 1.0
+		health_changed.emit(current_health, MAX_HEALTH)
+		_spawn_blood_burst_particles()
+		_pop_floating_label("BLOOD SACRIFICE!", Color(1.0, 0.16, 0.24))
+		duration = 6.5
+	else:
+		_pop_floating_label("NEED 100 ROKTO OR >1 HP", Color(0.90, 0.72, 0.76), 7)
+		return
+
 	is_berserk = true
-	berserk_timer = 7.0
+	berserk_timer = duration
 	dash_cooldown = 0.0
 	_burst_pending = true
 	change_state(State.MECH_ARM)
 	_play_sfx("berserk_activate", -2.0)
+	trigger_camera_shake(8.5, 0.28)
 	is_taunting = true
 	attack_timer = 1.15
 	_pulse_sprite_scale(Vector2(0.95, 1.06), 0.20)
+	Engine.time_scale = 0.05
+	var hs_timer := get_tree().create_timer(0.08, true, false, true)
+	_hitstop_timer = hs_timer
+	hs_timer.timeout.connect(func():
+		if _hitstop_timer == hs_timer:
+			Engine.time_scale = 1.0
+	)
+
+func _pop_floating_label(msg: String, col: Color, font_px: int = 9) -> void:
+	var host := get_parent() if get_parent() else self
+	var lbl := Label.new()
+	lbl.text = msg
+	lbl.z_index = 50
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.size = Vector2(140.0, 18.0)
+	lbl.global_position = global_position + Vector2(-70.0, -48.0)
+	lbl.add_theme_font_size_override("font_size", font_px)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
+	host.add_child(lbl)
+	var tw := lbl.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(lbl, "position:y", lbl.position.y - 20.0, 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.75).set_delay(0.15)
+	tw.finished.connect(lbl.queue_free)
+
+func _spawn_blood_burst_particles() -> void:
+	var host := get_parent() if get_parent() else self
+	var p := CPUParticles2D.new()
+	p.global_position = global_position + Vector2(0.0, -18.0)
+	p.z_index = z_index + 1
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = 28
+	p.lifetime = 0.45
+	p.spread = 180.0
+	p.initial_velocity_min = 75.0
+	p.initial_velocity_max = 185.0
+	p.gravity = Vector2(0.0, 320.0)
+	p.scale_amount_min = 2.0
+	p.scale_amount_max = 4.2
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1.0, 0.16, 0.24, 1.0))
+	ramp.add_point(0.5, Color(0.72, 0.04, 0.10, 0.92))
+	ramp.set_color(ramp.get_point_count() - 1, Color(0.28, 0.01, 0.04, 0.0))
+	p.color_ramp = ramp
+	host.add_child(p)
+	p.emitting = true
+	get_tree().create_timer(0.6, true, false, true).timeout.connect(func():
+		if is_instance_valid(p):
+			p.queue_free()
+	)
 
 func _finish_burst() -> void:
 	if current_state == State.MECH_ARM and _burst_pending:
@@ -840,6 +968,9 @@ func _collect_damage_targets() -> Array:
 func check_sword_hit():
 	var space := get_world_2d().direct_space_state
 	var facing_dir := -1.0 if (animated_sprite and animated_sprite.flip_h) else 1.0
+	if is_berserk and not _crescent_spawned_on_swing:
+		_crescent_spawned_on_swing = true
+		_spawn_void_crescent_wave(facing_dir)
 	var hit_origin := global_position + Vector2(0.0, -16.0)
 	for b in _collect_damage_targets():
 		if is_instance_valid(b) and not b in current_attack_damaged:
@@ -975,9 +1106,23 @@ func take_damage(_amount = 1.0, from_pos = Vector2.ZERO, attacker: Node = null):
 	else:
 		change_state(State.HURT)
 
+func _spawn_void_crescent_wave(facing_dir: float) -> void:
+	var wave := VoidCrescentWave.new()
+	wave.dir = facing_dir
+	wave.owner_player = self
+	var root_node: Node = get_tree().current_scene if get_tree().current_scene else get_parent()
+	if root_node:
+		root_node.add_child(wave)
+		wave.global_position = global_position + Vector2(facing_dir * 18.0, -18.0)
+
 func die():
 	_hitstop_timer = null
 	Engine.time_scale = 1.0
+	if is_berserk:
+		is_berserk = false
+	else:
+		berserk_state_changed.emit(false)
+	berserk_timer = 0.0
 	is_dead = true
 	current_health = 0.0
 	change_state(State.DEAD)
@@ -1098,3 +1243,60 @@ func _draw():
 		var col = Color(0.3, 0.9, 1.0, shockwave_alpha * 0.85)
 		draw_arc(center_local, shockwave_radius, 0.0, TAU, 32, col, 4.0)
 		draw_arc(center_local, shockwave_radius * 0.65, 0.0, TAU, 28, Color(0.85, 0.98, 1.0, shockwave_alpha * 0.65), 2.0)
+
+class VoidCrescentWave extends Node2D:
+	var dir: float = 1.0
+	var speed: float = 420.0
+	var life: float = 0.42
+	var damage: float = 24.0
+	var hit_set: Array = []
+	var owner_player: Node2D = null
+
+	func _ready() -> void:
+		z_index = 6
+
+	func _physics_process(delta: float) -> void:
+		global_position.x += dir * speed * delta
+		for group_name in ["boss", "enemies"]:
+			for b in get_tree().get_nodes_in_group(group_name):
+				if not is_instance_valid(b) or b in hit_set:
+					continue
+				if "is_dead" in b and b.is_dead:
+					continue
+				if not b.has_method("take_damage") or ("active" in b and not b.active):
+					continue
+				var extra_r := float(b.get("hit_radius")) if "hit_radius" in b else 16.0
+				if absf(b.global_position.x - global_position.x) <= (16.0 + extra_r) and absf((b.global_position.y - 6.0) - global_position.y) <= (22.0 + extra_r * 0.5):
+					b.take_damage(damage)
+					hit_set.append(b)
+					if is_instance_valid(owner_player) and owner_player.has_method("_play_sfx"):
+						owner_player._play_sfx("sword_hit", -5.0, 1.18)
+		life -= delta
+		queue_redraw()
+		if life <= 0.0:
+			queue_free()
+
+	func _draw() -> void:
+		var a := clampf(life / 0.10, 0.0, 1.0)
+		var outer := PackedVector2Array()
+		var core := PackedVector2Array()
+		var steps := 14
+		for i in range(steps + 1):
+			var ang := lerpf(-1.12, 1.12, float(i) / float(steps))
+			outer.append(Vector2(cos(ang) * 18.0 * dir, sin(ang) * 20.0))
+			core.append(Vector2((cos(ang) * 14.5 - 2.0) * dir, sin(ang) * 16.5))
+		for i in range(steps, -1, -1):
+			var ang := lerpf(-1.12, 1.12, float(i) / float(steps))
+			outer.append(Vector2((cos(ang) * 11.0 - 5.5) * dir, sin(ang) * 14.0))
+			core.append(Vector2((cos(ang) * 10.5 - 4.8) * dir, sin(ang) * 13.0))
+		draw_colored_polygon(outer, Color(1.0, 0.14, 0.26, 0.90 * a))
+		draw_colored_polygon(core, Color(0.08, 0.01, 0.03, 0.95 * a))
+		for i in range(steps):
+			var a0 := lerpf(-1.05, 1.05, float(i) / float(steps))
+			var a1 := lerpf(-1.05, 1.05, float(i + 1) / float(steps))
+			draw_line(
+				Vector2(cos(a0) * 18.5 * dir, sin(a0) * 20.5),
+				Vector2(cos(a1) * 18.5 * dir, sin(a1) * 20.5),
+				Color(1.0, 0.55, 0.62, 0.85 * a),
+				1.6
+			)

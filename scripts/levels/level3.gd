@@ -514,6 +514,27 @@ func _check_zone_triggers() -> void:
 			_flash_status("BOSS FIGHT STARTED! USE BALCONIES & DASH TO DODGE!")
 		)
 
+var _berserk_tween: Tween = null
+
+func _on_player_berserk_changed(active: bool) -> void:
+	if not darkness_rect or not darkness_rect.material:
+		return
+	var mat := darkness_rect.material as ShaderMaterial
+	if not mat:
+		return
+	if _berserk_tween and _berserk_tween.is_valid():
+		_berserk_tween.kill()
+	var raw_val: Variant = mat.get_shader_parameter("berserk_tint")
+	var cur_val: float = float(raw_val) if raw_val != null else 0.0
+	var target_val := 1.0 if active else 0.0
+	var dur := 0.2 if active else 0.4
+	_berserk_tween = create_tween()
+	_berserk_tween.set_ignore_time_scale(true)
+	_berserk_tween.tween_method(func(v: float):
+		if is_instance_valid(mat):
+			mat.set_shader_parameter("berserk_tint", v)
+	, cur_val, target_val, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
 func _connect_gameplay() -> void:
 	if player and "lore_in_range" in player:
 		player.lore_in_range = func() -> bool:
@@ -528,6 +549,8 @@ func _connect_gameplay() -> void:
 				enemy.connect("defeated", killed)
 	if player and player.has_signal("health_changed"):
 		player.health_changed.connect(_on_player_health_changed)
+	if player and player.has_signal("berserk_state_changed"):
+		player.berserk_state_changed.connect(_on_player_berserk_changed)
 	if player and player.has_signal("player_died"):
 		player.player_died.connect(_on_player_died)
 
