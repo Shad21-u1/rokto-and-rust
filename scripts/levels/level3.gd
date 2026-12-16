@@ -373,7 +373,7 @@ func _update_lighting_shader() -> void:
 				"pos": lpos,
 				"r2": float(wl["rad"]) + flick,
 				"w": float(wl["w"]),
-				"col": Vector4(1.0, 0.72, 0.32, 0.38)
+				"col": wl.get("col", Vector4(1.0, 0.72, 0.32, 0.38))
 			})
 
 	for cl in cool_lights:
@@ -480,41 +480,93 @@ func _check_zone_triggers() -> void:
 
 	_update_interact_prompt()
 
-	if not mini_boss_intro_done and not mini_boss_defeated and px > 2480.0 and py < 450.0 and mini_boss and is_instance_valid(mini_boss):
-		mini_boss_intro_done = true
-		mini_boss.set("active", false)
-		_run_boss_dialogue([
-			{"speaker": "THE RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Ancient iron... rust and stone awaken to guard this Keep!"},
-			{"speaker": "THE RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Your mechanical arm shares my bloodline, Nabab. Test it against my fist!"}
-		], func():
-			if mini_boss and is_instance_valid(mini_boss):
-				mini_boss.set("active", true)
-		)
+	if not mini_boss_defeated and px > 2480.0 and py < 450.0 and mini_boss and is_instance_valid(mini_boss):
+		if not is_instance_valid(_keep_lock_gate):
+			_keep_lock_gate = _slam_lock_gate(Vector2(2428.0, 276.0), 296.0)
+		if not mini_boss_intro_done:
+			mini_boss_intro_done = true
+			mini_boss.set("active", false)
+			_run_boss_dialogue([
+				{"speaker": "THE RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Ancient iron... rust and stone awaken to guard this Keep!"},
+				{"speaker": "THE RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Your mechanical arm shares my bloodline, Nabab. Test it against my fist!"}
+			], func():
+				if mini_boss and is_instance_valid(mini_boss):
+					mini_boss.set("active", true)
+			)
 
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		if player.global_position.distance_to(gate2_body.global_position) < 92.0:
 			_flash_status("SEALED BY SKULL GATE — DEFEAT THE RUSTED COLOSSUS!")
 
-	if not boss_fight_started and not boss_defeated and px > 3160.0 and py > 760.0:
-		boss_fight_started = true
-		_crossfade_to_boss_music()
-		_run_boss_dialogue([
-			{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "So... the forsaken blade enters the Grand Colosseum."},
-			{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "My scythe has reaped a thousand knights to dust."},
-			{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Draw your steel, Nabab. Let us see what your soul is worth!"}
-		], func():
-			if main_boss and is_instance_valid(main_boss):
-				main_boss.set("active", true)
-			if boss_vbox and boss_hp_bar and boss_label:
-				boss_label.text = "THE UNDEAD EXECUTIONER [BOSS]"
-				boss_hp_bar.max_value = main_boss.get("max_health")
-				boss_hp_bar.value = main_boss.get("current_health")
-				boss_vbox.visible = true
-			_update_objective("DEFEAT THE UNDEAD EXECUTIONER!")
-			_flash_status("BOSS FIGHT STARTED! USE BALCONIES & DASH TO DODGE!")
-		)
+	if not boss_defeated and px > 3160.0 and py > 760.0:
+		if not is_instance_valid(_colosseum_lock_gate):
+			_colosseum_lock_gate = _slam_lock_gate(Vector2(3120.0, 756.0), 360.0)
+		if not boss_fight_started:
+			boss_fight_started = true
+			_crossfade_to_boss_music()
+			_run_boss_dialogue([
+				{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "So... the forsaken blade enters the Grand Colosseum."},
+				{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "My scythe has reaped a thousand knights to dust."},
+				{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Draw your steel, Nabab. Let us see what your soul is worth!"}
+			], func():
+				if main_boss and is_instance_valid(main_boss):
+					main_boss.set("active", true)
+				if boss_vbox and boss_hp_bar and boss_label:
+					boss_label.text = "THE UNDEAD EXECUTIONER [BOSS]"
+					boss_hp_bar.max_value = main_boss.get("max_health")
+					boss_hp_bar.value = main_boss.get("current_health")
+					boss_vbox.visible = true
+				_update_objective("DEFEAT THE UNDEAD EXECUTIONER!")
+				_flash_status("BOSS FIGHT STARTED! USE BALCONIES & DASH TO DODGE!")
+			)
 
 var _berserk_tween: Tween = null
+var _keep_lock_gate: StaticBody2D = null
+var _colosseum_lock_gate: StaticBody2D = null
+
+func _slam_lock_gate(world_pos: Vector2, height_px: float) -> StaticBody2D:
+	var barrier := StaticBody2D.new()
+	barrier.collision_layer = 1
+	barrier.collision_mask = 0
+	barrier.z_index = 2
+	barrier.position = world_pos + Vector2(0.0, -height_px)
+	var col := CollisionShape2D.new()
+	col.name = "CollisionShape2D"
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(28.0, height_px)
+	col.shape = rect
+	barrier.add_child(col)
+	var tex_path := RV_SPRITES + "sp_boss_gate.png"
+	if ResourceLoader.exists(tex_path):
+		var tex := load(tex_path) as Texture2D
+		if tex:
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2(0, 0, tex.get_width() / 2.0, tex.get_height())
+			var sp := Sprite2D.new()
+			sp.texture = at
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sp.scale = Vector2(1.5, height_px / maxf(1.0, float(tex.get_height())))
+			sp.modulate = Color(1.1, 0.72, 0.65, 1.0)
+			barrier.add_child(sp)
+	add_child(barrier)
+	var tw := barrier.create_tween()
+	tw.tween_property(barrier, "position:y", world_pos.y, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_play_sfx("gate", -2.0)
+	if player and is_instance_valid(player) and player.has_method("trigger_camera_shake"):
+		player.call("trigger_camera_shake", 6.0, 0.22)
+	return barrier
+
+func _release_lock_gate(gate: StaticBody2D) -> void:
+	if not is_instance_valid(gate):
+		return
+	var col := gate.get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if col:
+		col.set_deferred("disabled", true)
+	var tw := gate.create_tween()
+	tw.tween_property(gate, "position:y", gate.position.y - 96.0, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(gate, "modulate:a", 0.0, 0.4)
+	tw.finished.connect(gate.queue_free)
 
 func _on_player_berserk_changed(active: bool) -> void:
 	if not darkness_rect or not darkness_rect.material:
@@ -566,10 +618,16 @@ func _connect_gameplay() -> void:
 
 	if mini_boss and mini_boss.has_signal("defeated"):
 		mini_boss.defeated.connect(_on_mini_boss_defeated)
+	if mini_boss and mini_boss.has_method("set_arena_perches"):
+		var keep_perches: Array[Vector2] = [Vector2(2536.0, 316.0), Vector2(2904.0, 316.0)]
+		mini_boss.call("set_arena_perches", keep_perches, 396.0)
 	if main_boss:
 		main_boss.set("active", false)
 		if main_boss.has_signal("defeated"):
 			main_boss.defeated.connect(_on_main_boss_defeated)
+		if main_boss.has_method("set_arena_perches"):
+			var colo_perches: Array[Vector2] = [Vector2(3248.0, 826.0), Vector2(3696.0, 826.0), Vector2(3472.0, 778.0)]
+			main_boss.call("set_arena_perches", colo_perches, 906.0)
 
 func _on_key_body_entered(body: Node) -> void:
 	if has_key or not body or not body.is_in_group("player"):
@@ -613,6 +671,8 @@ func _on_spike_body_entered(body: Node) -> void:
 
 func _on_mini_boss_defeated(_node: Node) -> void:
 	mini_boss_defeated = true
+	_release_lock_gate(_keep_lock_gate)
+	_keep_lock_gate = null
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		gate2_opened = true
 		_open_gate(gate2_body, "THE RUSTED COLOSSUS SLAIN! COLOSSEUM GATE OPEN!")
@@ -620,6 +680,8 @@ func _on_mini_boss_defeated(_node: Node) -> void:
 
 func _on_main_boss_defeated(_node: Node) -> void:
 	boss_defeated = true
+	_release_lock_gate(_colosseum_lock_gate)
+	_colosseum_lock_gate = null
 	if boss_vbox:
 		boss_vbox.visible = false
 	if boss_music and boss_music.playing:
@@ -636,6 +698,10 @@ func _on_main_boss_defeated(_node: Node) -> void:
 
 func _on_player_died() -> void:
 	_flash_status("NABAB FELL... RETURNING TO THE CHECKPOINT")
+	_release_lock_gate(_keep_lock_gate)
+	_keep_lock_gate = null
+	_release_lock_gate(_colosseum_lock_gate)
+	_colosseum_lock_gate = null
 	await get_tree().create_timer(2.0).timeout
 	if not is_inside_tree() or not is_instance_valid(player):
 		return
@@ -836,14 +902,14 @@ func _build_world_tiles() -> void:
 	# Zone 6: East Keep — Rusted Colossus Sanctum (x=146..189, y=8..25) — symmetrical altar chamber!
 	# Leave x=160..178 open around central altar & flanking sconces (zero overlap!)
 	_style_room_bg(146, 8, 189, 26, [148, 158, 182, 188], [150, 184], [], [])
-	_place_balustrade_grounded(155, 22)
-	_place_balustrade_grounded(176, 22)
+	_place_balustrade_grounded(156, 21)
+	_place_balustrade_grounded(179, 21)
 
 	# Zone 7: Grand Cathedral Colosseum — Undead Executioner (x=194..239, y=36..57)
 	# Leave center x=212..222 clear for the monumental stained-glass cathedral window!
 	_style_room_bg(194, 36, 239, 58, [196, 204, 230, 238], [199, 233], [208, 224], [])
-	_place_balustrade_grounded(199, 54)
-	_place_balustrade_grounded(230, 54)
+	_place_balustrade_grounded(200, 53)
+	_place_balustrade_grounded(229, 53)
 
 	# === 2. FOREGROUND SOLID ARCHITECTURE (FG_Tiles, 16x16 GothicVania Church) ===
 	# Thick enclosed perimeter
@@ -919,8 +985,8 @@ func _build_world_tiles() -> void:
 	# ZONE 6: East Keep — Mini-Boss Sanctum (x=146..190, floor y=26 -> 424 px surface, ceil y=8 -> 128 px)
 	_fill_solid_box(146, 26, 190, 65) # Sanctum solid floor
 	_fill_solid_box(146, 1, 190, 7)   # Sanctum vaulted roof
-	_place_platform(154, 22, 8)       # Left sanctum perch (+4 tiles from floor!)
-	_place_platform(175, 22, 8)       # Right sanctum perch (+4 tiles from floor!)
+	_place_platform(156, 21, 5)       # Left sanctum perch (80 px above floor, center x=2536, surface y=344)
+	_place_platform(179, 21, 5)       # Right sanctum perch (80 px above floor, center x=2904, surface y=344)
 	_fill_solid_box(186, 8, 193, 17)  # Thick Gate 2 archway lintel (bottom y=18 -> 288 px)
 
 	# ZONE 7: Grand Cathedral Colosseum (x=190..240, floor y=58 -> 936 px surface, vaulted ceiling y=36 -> 576 px)
@@ -934,9 +1000,9 @@ func _build_world_tiles() -> void:
 	_fill_solid_box(194, 58, 240, 65) # Colosseum floor (top y=58 -> 936 px surface)
 	_fill_solid_box(194, 1, 197, 25)  # Descent shaft upper ceiling
 	_fill_solid_box(198, 1, 240, 35)  # Monumental vaulted Colosseum ceiling (bottom y=36 -> 576 px)
-	_place_platform(198, 54, 8)       # Left dodge balcony (+4 tiles from floor!)
-	_place_platform(229, 54, 8)       # Right dodge balcony (+4 tiles from floor!)
-	_place_platform(211, 50, 10)      # Center aerial bridge (+4 tiles from balconies!)
+	_place_platform(200, 53, 6)       # Left dodge balcony (80 px above floor, center x=3248, surface y=856)
+	_place_platform(228, 53, 6)       # Right dodge balcony (80 px above floor, center x=3696, surface y=856)
+	_place_platform(213, 50, 8)       # Center-high perch (128 px above floor, center x=3472, surface y=808)
 
 func _build_castle_props() -> void:
 	if not props_node:
@@ -976,6 +1042,53 @@ func _build_castle_props() -> void:
 		# Z7 Grand Colosseum Monumental Twin Columns (framed cleanly between center window & side balconies!)
 		for cx in [3312.0, 3632.0]:
 			_add_vaulted_column(tex_cols, cx, 576.0, 928.0 + FLOOR_VISUAL_OFFSET)
+
+	# Rusted Colossus Lair Dressing (East Keep Sanctum x=2460..2940): hanging iron chains & rising orange furnace embers
+	var chain_path := RV_SPRITES + "sp_chain_parts.png"
+	if ResourceLoader.exists(chain_path):
+		var tex_chain := load(chain_path) as Texture2D
+		if tex_chain:
+			var link_at := AtlasTexture.new()
+			link_at.atlas = tex_chain
+			link_at.region = Rect2(0, 0, 16, 16)
+			for ch_def in [
+				Vector2(2504.0, 7),
+				Vector2(2648.0, 9),
+				Vector2(2720.0, 6),
+				Vector2(2792.0, 9),
+				Vector2(2904.0, 7),
+			]:
+				for idx in range(int(ch_def.y)):
+					var link := Sprite2D.new()
+					link.texture = link_at
+					link.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+					link.position = Vector2(ch_def.x, 136.0 + float(idx) * 16.0)
+					link.modulate = Color(0.84, 0.54, 0.36, 0.90)
+					props_node.add_child(link)
+
+	var embers := CPUParticles2D.new()
+	embers.name = "KeepFurnaceEmbers"
+	embers.position = Vector2(2700.0, 412.0)
+	embers.z_index = 1
+	embers.amount = 42
+	embers.lifetime = 3.2
+	embers.preprocess = 1.8
+	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	embers.emission_rect_extents = Vector2(230.0, 22.0)
+	embers.direction = Vector2(0.08, -1.0)
+	embers.spread = 28.0
+	embers.gravity = Vector2(0.0, -16.0)
+	embers.initial_velocity_min = 14.0
+	embers.initial_velocity_max = 36.0
+	embers.scale_amount_min = 1.2
+	embers.scale_amount_max = 2.6
+	var ember_grad := Gradient.new()
+	ember_grad.set_color(0, Color(1.0, 0.62, 0.18, 0.0))
+	ember_grad.add_point(0.2, Color(1.0, 0.48, 0.14, 0.85))
+	ember_grad.add_point(0.75, Color(0.85, 0.28, 0.08, 0.55))
+	ember_grad.set_color(ember_grad.get_point_count() - 1, Color(0.45, 0.12, 0.04, 0.0))
+	embers.color_ramp = ember_grad
+	props_node.add_child(embers)
 
 func _build_animated_lights() -> void:
 	if not lights_node:
@@ -1077,6 +1190,31 @@ func _build_animated_lights() -> void:
 		Vector2(3312.0, 688.0), Vector2(3632.0, 688.0),
 	]:
 		warm_lights.append({"pos": col_lamp, "rad": 92.0, "w": 0.62})
+
+	# 6. Rusted Colossus Lair: 3 warm amber/rust furnace point lights (x=2460..2940, y=200..450)
+	var furnace_grad := Gradient.new()
+	furnace_grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	furnace_grad.colors = PackedColorArray([
+		Color(1.0, 0.45, 0.14, 0.22),
+		Color(0.95, 0.34, 0.10, 0.09),
+		Color(0.65, 0.18, 0.04, 0.0)
+	])
+	var furnace_tex := GradientTexture2D.new()
+	furnace_tex.gradient = furnace_grad
+	furnace_tex.width = 160
+	furnace_tex.height = 160
+	furnace_tex.fill = GradientTexture2D.FILL_RADIAL
+	furnace_tex.fill_from = Vector2(0.5, 0.5)
+	furnace_tex.fill_to = Vector2(1.0, 0.5)
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	for fpos in [Vector2(2536.0, 360.0), Vector2(2720.0, 320.0), Vector2(2904.0, 360.0)]:
+		warm_lights.append({"pos": fpos, "rad": 185.0, "w": 0.96, "col": Vector4(1.0, 0.45, 0.14, 0.44)})
+		var glow := Sprite2D.new()
+		glow.texture = furnace_tex
+		glow.material = add_mat
+		glow.position = fpos
+		lights_node.add_child(glow)
 
 func _add_prop_grounded(tex: Texture2D, rect: Rect2, center_x: float, floor_y: float, prop_scale: Vector2 = Vector2.ONE, flip_x: bool = false) -> void:
 	if not tex:

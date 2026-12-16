@@ -17,7 +17,7 @@ var is_dead: bool = false
 var origin_pos: Vector2 = Vector2.ZERO
 var patrol_dir: float = 1.0
 var attack_cooldown: float = 1.8
-enum State { PATROL, WINDUP, ATTACK, RECOVERY, STAGGERED }
+enum State { PATROL, WINDUP, ATTACK, RECOVERY, STAGGERED, TELEPORT_OUT, PERCH_ATTACK, PLUNGE_RETURN }
 enum Attack { SLASH, SWEEP, SLAM, SHOT, SUMMON }
 
 var is_telegraphing: bool:
@@ -280,8 +280,27 @@ var _base_visual_scale := Vector2.ONE
 var _base_visual_y := 0.0
 var _encounter_spawns: Array[Node2D] = []
 
+var arena_perches: Array[Vector2] = []
+var arena_ground_y: float = 0.0
+var _ground_attack_count := 0
+var _target_perch := Vector2.ZERO
+var _last_perch_idx := -1
+var _perch_shots_fired := 0
+var _perch_shot_timer := 0.0
+var _perch_hits_taken := 0
+var _perch_wraiths_summoned := false
+var _phase2_teleport_triggered := false
+var _plunge_target_x := 0.0
+
+func set_arena_perches(perches: Array[Vector2], ground_y: float) -> void:
+	arena_perches = perches.duplicate()
+	arena_ground_y = ground_y
+
 func apply_stagger(duration: float = 1.5) -> void:
 	if is_dead or not active or duration <= 0.0:
+		return
+	if _state == State.PERCH_ATTACK:
+		_knockdown_from_perch()
 		return
 	if _state == State.ATTACK and _attack == Attack.SUMMON and not _summoned:
 		_summoned = true
@@ -290,6 +309,8 @@ func apply_stagger(duration: float = 1.5) -> void:
 	_state_time = 0.0
 	is_staggered = true
 	stagger_timer = duration
+	if anim_sprite:
+		anim_sprite.scale = _base_visual_scale
 	_play_idle()
 	_set_tint(Color(2.0, 1.65, 0.82))
 	queue_redraw()
@@ -315,12 +336,22 @@ func _physics_process(delta: float) -> void:
 			_update_attack(delta, player)
 		State.RECOVERY:
 			if _state_time >= (0.25 if _phase_two else 0.5):
-				_resume_patrol()
+				if enemy_type in ["mecha_golem", "undead_executioner"] and not arena_perches.is_empty() and _ground_attack_count >= 2:
+					_ground_attack_count = 0
+					_begin_teleport_out()
+				else:
+					_resume_patrol()
 		State.STAGGERED:
 			stagger_timer = maxf(0.0, stagger_timer - delta)
 			if stagger_timer <= 0.0:
 				is_staggered = false
 				_resume_patrol()
+		State.TELEPORT_OUT:
+			_update_teleport_out()
+		State.PERCH_ATTACK:
+			_update_perch_attack(delta, player)
+		State.PLUNGE_RETURN:
+			_update_plunge_return(player)
 
 func _update_patrol(delta: float, player: Node2D) -> void:
 	if enemy_type in ["bat", "wisp"]:
@@ -432,6 +463,24 @@ func _update_telegraph() -> void:
 
 func _draw() -> void:
 	if is_dead or not active:
+		return
+	if _state == State.TELEPORT_OUT:
+		var sigil := to_local(_target_perch)
+		var pulse := 0.5 + 0.5 * sin(_state_time * TAU * 8.0)
+		var col := Color(1.0, 0.45, 0.14) if enemy_type == "mecha_golem" else Color(1.0, 0.16, 0.28)
+		var r := lerpf(16.0, 26.0, pulse)
+		draw_arc(sigil, r, 0.0, TAU, 28, Color(col.r, col.g, col.b, 0.85), 2.5)
+		draw_arc(sigil, r * 0.58, 0.0, TAU, 20, Color(1.0, 0.88, 0.45, 0.90), 1.6)
+		draw_line(sigil + Vector2(-r * 0.7, 0.0), sigil + Vector2(r * 0.7, 0.0), Color(col.r, col.g, col.b, 0.75), 1.4)
+		draw_line(sigil + Vector2(0.0, -r * 0.7), sigil + Vector2(0.0, r * 0.7), Color(col.r, col.g, col.b, 0.75), 1.4)
+		return
+	if _state == State.PLUNGE_RETURN:
+		var gy := arena_ground_y if arena_ground_y > 0.0 else origin_pos.y
+		var land := to_local(Vector2(_plunge_target_x, gy))
+		var pulse := 0.5 + 0.5 * sin(_state_time * TAU * 9.0)
+		var col := Color(1.0, 0.52, 0.18) if enemy_type == "mecha_golem" else Color(1.0, 0.18, 0.30)
+		draw_arc(land, lerpf(18.0, 28.0, pulse), 0.0, TAU, 24, Color(col.r, col.g, col.b, 0.85), 2.5)
+		draw_line(Vector2.ZERO, land, Color(col.r, col.g, col.b, 0.35), 2.0)
 		return
 	if _state == State.ATTACK and enemy_type in CLAW_WINDOWS:
 		_draw_claw_slash(_state_time / _attack_duration)
@@ -567,6 +616,8 @@ func _update_attack(delta: float, player: Node2D) -> void:
 
 	# Player damage can synchronously stagger this enemy through the parry callback.
 	if _state == State.ATTACK and not is_dead and progress >= 1.0:
+		if enemy_type in ["mecha_golem", "undead_executioner"] and not arena_perches.is_empty():
+			_ground_attack_count += 1
 		_state = State.RECOVERY
 		_state_time = 0.0
 		attack_cooldown = 0.0
@@ -630,25 +681,186 @@ func _fire_projectile(player: Node2D) -> void:
 	shot.target = player
 	var muzzle := global_position + Vector2(_attack_dir * (hit_radius + 2.0), -12.0)
 	var aim := player.global_position + Vector2(0.0, -10.0)
-	shot.velocity = muzzle.direction_to(aim) * (155.0 if enemy_type == "mecha_golem" else 110.0)
+	var speed := 155.0 if enemy_type == "mecha_golem" else (185.0 if enemy_type == "undead_executioner" else 110.0)
+	shot.velocity = muzzle.direction_to(aim) * speed
 	if shot.velocity.is_zero_approx():
-		shot.velocity = Vector2(_attack_dir * 110.0, 0.0)
-	var frames := SpriteFrames.new()
-	if enemy_type == "mecha_golem":
-		_add_grid_anim(frames, "fly", GOLEM_DIR + "weapon PNG/arm_projectile_glowing.png", 3, 3, 9, 12.0, true)
+		shot.velocity = Vector2(_attack_dir * speed, 0.0)
+	if enemy_type == "undead_executioner":
+		shot.is_scythe_wave = true
 	else:
-		_add_strip_anim(frames, "fly", GP_DIR + "fireball.png", 3, 12.0, true)
-	var sprite := AnimatedSprite2D.new()
-	sprite.sprite_frames = frames
-	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	sprite.scale = Vector2(0.55, 0.55) if enemy_type == "mecha_golem" else Vector2.ONE
-	sprite.flip_h = shot.velocity.x < 0.0
-	shot.add_child(sprite)
-	sprite.play("fly")
+		var frames := SpriteFrames.new()
+		if enemy_type == "mecha_golem":
+			_add_grid_anim(frames, "fly", GOLEM_DIR + "weapon PNG/arm_projectile_glowing.png", 3, 3, 9, 12.0, true)
+		else:
+			_add_strip_anim(frames, "fly", GP_DIR + "fireball.png", 3, 12.0, true)
+		var sprite := AnimatedSprite2D.new()
+		sprite.sprite_frames = frames
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.scale = Vector2(0.55, 0.55) if enemy_type == "mecha_golem" else Vector2.ONE
+		sprite.flip_h = shot.velocity.x < 0.0
+		shot.add_child(sprite)
+		sprite.play("fly")
 	get_parent().add_child(shot)
 	shot.global_position = muzzle
-	if enemy_type == "mecha_golem":
+	if enemy_type in ["mecha_golem", "undead_executioner"]:
 		_track_encounter_spawn(shot)
+
+func _begin_teleport_out() -> void:
+	if arena_perches.is_empty():
+		_resume_patrol()
+		return
+	var idx := randi() % arena_perches.size()
+	if arena_perches.size() > 1 and idx == _last_perch_idx:
+		idx = (idx + 1) % arena_perches.size()
+	_last_perch_idx = idx
+	_target_perch = arena_perches[idx]
+	_state = State.TELEPORT_OUT
+	_state_time = 0.0
+	_perch_shots_fired = 0
+	_perch_shot_timer = 0.45
+	_perch_hits_taken = 0
+	_perch_wraiths_summoned = false
+	_spawn_teleport_sparks(global_position)
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		sfx.play("boss_telegraph", -4.0)
+	queue_redraw()
+
+func _update_teleport_out() -> void:
+	var p := clampf(_state_time / 0.38, 0.0, 1.0)
+	if anim_sprite:
+		anim_sprite.scale = _base_visual_scale * lerpf(1.0, 0.15, p)
+		var base_c := _base_tint()
+		anim_sprite.modulate = Color(base_c.r, base_c.g, base_c.b, 1.0 - p)
+	queue_redraw()
+	if _state_time >= 0.38:
+		global_position = _target_perch
+		reset_physics_interpolation()
+		if anim_sprite:
+			anim_sprite.scale = _base_visual_scale
+			anim_sprite.modulate = _base_tint()
+		_spawn_teleport_sparks(global_position)
+		var sfx := get_node_or_null("/root/SfxSynth")
+		if sfx and sfx.has_method("play"):
+			sfx.play("mech_arm" if enemy_type == "mecha_golem" else "boss_telegraph", -3.0)
+		_state = State.PERCH_ATTACK
+		_state_time = 0.0
+		_play_idle()
+		queue_redraw()
+
+func _update_perch_attack(delta: float, player: Node2D) -> void:
+	if player:
+		_attack_dir = -1.0 if player.global_position.x < global_position.x else 1.0
+		_set_facing(_attack_dir)
+	if enemy_type == "undead_executioner" and _phase_two and not _perch_wraiths_summoned and _state_time >= 0.3:
+		_perch_wraiths_summoned = true
+		_spawn_wraiths()
+	if _perch_shots_fired < 2:
+		_perch_shot_timer -= delta
+		if _perch_shot_timer <= 0.32 and _perch_shot_timer > 0.0 and anim_sprite:
+			var flash := 0.5 + 0.5 * cos(_state_time * TAU * 6.0)
+			anim_sprite.modulate = Color(1.9, 0.45, 0.25).lerp(Color(2.2, 1.65, 0.55), flash)
+		if _perch_shot_timer <= 0.0 and player:
+			_perch_shots_fired += 1
+			_perch_shot_timer = 0.95
+			_restore_tint()
+			if anim_sprite and anim_sprite.sprite_frames.has_animation("shoot"):
+				anim_sprite.play("shoot")
+			elif anim_sprite and anim_sprite.sprite_frames.has_animation("attack"):
+				anim_sprite.play("attack")
+			_fire_projectile(player)
+	if _state_time >= 2.6 or (_perch_shots_fired >= 2 and _perch_shot_timer <= 0.45):
+		_begin_plunge_return(player)
+
+func _begin_plunge_return(player: Node2D) -> void:
+	_state = State.PLUNGE_RETURN
+	_state_time = 0.0
+	var target_x := player.global_position.x if player else origin_pos.x
+	_plunge_target_x = clampf(target_x, origin_pos.x - patrol_range, origin_pos.x + patrol_range)
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		sfx.play("boss_telegraph", -4.0)
+	queue_redraw()
+
+func _update_plunge_return(player: Node2D) -> void:
+	if anim_sprite:
+		var flash := 0.5 + 0.5 * cos(_state_time * TAU * 7.0)
+		anim_sprite.modulate = Color(1.8, 0.4, 0.25).lerp(Color(2.2, 1.7, 0.7), flash)
+	queue_redraw()
+	if _state_time >= 0.4:
+		var gy := arena_ground_y if arena_ground_y > 0.0 else origin_pos.y
+		global_position = Vector2(_plunge_target_x, gy)
+		reset_physics_interpolation()
+		_restore_tint()
+		_spawn_teleport_sparks(global_position)
+		var sfx := get_node_or_null("/root/SfxSynth")
+		if sfx and sfx.has_method("play"):
+			sfx.play("mech_arm", -2.5)
+		if player and player.has_method("trigger_camera_shake"):
+			player.call("trigger_camera_shake", 6.5, 0.22)
+		attack_cooldown = 0.7
+		_resume_patrol()
+		queue_redraw()
+
+func _knockdown_from_perch() -> void:
+	var gy := arena_ground_y if arena_ground_y > 0.0 else origin_pos.y
+	global_position = Vector2(global_position.x, gy)
+	reset_physics_interpolation()
+	if anim_sprite:
+		anim_sprite.scale = _base_visual_scale
+	_spawn_teleport_sparks(global_position)
+	_spawn_text_popup("GROUNDED!", Color(1.0, 0.85, 0.25))
+	var player := get_tree().get_first_node_in_group("player")
+	if is_instance_valid(player) and player.has_method("trigger_camera_shake"):
+		player.call("trigger_camera_shake", 6.5, 0.22)
+	_state = State.PATROL
+	apply_stagger(1.8)
+
+func _spawn_teleport_sparks(world_pos: Vector2) -> void:
+	var host := get_parent() if get_parent() else self
+	var p := CPUParticles2D.new()
+	p.z_index = 8
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.amount = 22
+	p.lifetime = 0.4
+	p.spread = 180.0
+	p.initial_velocity_min = 60.0
+	p.initial_velocity_max = 155.0
+	p.gravity = Vector2(0.0, 220.0)
+	p.scale_amount_min = 2.0
+	p.scale_amount_max = 4.0
+	var ramp := Gradient.new()
+	if enemy_type == "mecha_golem":
+		ramp.set_color(0, Color(1.0, 0.52, 0.16, 1.0))
+		ramp.set_color(ramp.get_point_count() - 1, Color(0.35, 0.10, 0.04, 0.0))
+	else:
+		ramp.set_color(0, Color(1.0, 0.18, 0.30, 1.0))
+		ramp.set_color(ramp.get_point_count() - 1, Color(0.22, 0.02, 0.06, 0.0))
+	p.color_ramp = ramp
+	host.add_child(p)
+	p.global_position = world_pos + Vector2(0.0, -14.0)
+	p.emitting = true
+	get_tree().create_timer(0.55, true, false, true).timeout.connect(func():
+		if is_instance_valid(p):
+			p.queue_free()
+	)
+
+func _spawn_text_popup(msg: String, col: Color) -> void:
+	var pop := Label.new()
+	pop.text = msg
+	pop.z_index = 45
+	pop.position = global_position + Vector2(-42.0, -44.0)
+	pop.add_theme_font_size_override("font_size", 11)
+	pop.add_theme_color_override("font_color", col)
+	pop.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
+	pop.add_theme_constant_override("shadow_offset_x", 1)
+	pop.add_theme_constant_override("shadow_offset_y", 1)
+	get_parent().add_child(pop)
+	var tw := pop.create_tween()
+	tw.tween_property(pop, "position:y", pop.position.y - 22.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(pop, "modulate:a", 0.0, 0.65).set_delay(0.18)
+	tw.finished.connect(pop.queue_free)
 
 func _spawn_wraiths() -> void:
 	for side in [-1.0, 1.0]:
@@ -701,6 +913,15 @@ func reset_encounter() -> void:
 	_summoned = false
 	_cleaves = 0
 	_next_alternate = false
+	_ground_attack_count = 0
+	_perch_shots_fired = 0
+	_perch_shot_timer = 0.0
+	_perch_hits_taken = 0
+	_perch_wraiths_summoned = false
+	_phase2_teleport_triggered = false
+	_last_perch_idx = -1
+	if anim_sprite:
+		anim_sprite.scale = _base_visual_scale
 	_resume_patrol()
 	_set_facing(patrol_dir)
 	queue_redraw()
@@ -763,7 +984,7 @@ func _show_crit() -> void:
 	rise.parallel().tween_property(popup, "modulate:a", 0.0, 0.35).set_delay(0.30)
 	rise.finished.connect(popup.queue_free)
 
-func take_damage(amount: float = 22.0) -> void:
+func take_damage(amount: float = 22.0, from_reflected: bool = false) -> void:
 	if is_dead or not active:
 		return
 	if is_staggered:
@@ -772,8 +993,12 @@ func take_damage(amount: float = 22.0) -> void:
 		_restore_tint()
 		_show_crit()
 	current_health = maxf(0.0, current_health - amount)
-	if enemy_type == "undead_executioner" and current_health <= max_health * 0.5:
+	var crossed_phase2 := false
+	if enemy_type == "undead_executioner" and current_health > 0.0 and current_health <= max_health * 0.5:
 		_phase_two = true
+		if not _phase2_teleport_triggered and not arena_perches.is_empty():
+			_phase2_teleport_triggered = true
+			crossed_phase2 = true
 	if label_node and label_node.visible:
 		label_node.text = "%s (%d)" % [enemy_name, int(ceil(current_health))]
 	if hp_bar_bg and hp_bar_fill:
@@ -791,6 +1016,16 @@ func take_damage(amount: float = 22.0) -> void:
 
 	if current_health <= 0.0:
 		_die()
+		return
+
+	if _state == State.PERCH_ATTACK:
+		_perch_hits_taken += 1
+		if from_reflected or _perch_hits_taken >= 2:
+			_knockdown_from_perch()
+			return
+	elif crossed_phase2 and _state not in [State.TELEPORT_OUT, State.PERCH_ATTACK, State.PLUNGE_RETURN]:
+		_ground_attack_count = 0
+		_begin_teleport_out()
 
 func _spawn_damage_popup(amount: float) -> void:
 	var pop := Label.new()
@@ -839,6 +1074,7 @@ class ParryProjectile extends Area2D:
 	var target: Node2D
 	var velocity := Vector2.ZERO
 	var reflected := false
+	var is_scythe_wave := false
 	var lifetime := 3.0
 
 	func _ready() -> void:
@@ -846,6 +1082,7 @@ class ParryProjectile extends Area2D:
 		collision_mask = 0
 		monitoring = false
 		monitorable = false
+		z_index = 6
 
 	# The player receives this projectile as the damage source for the parry callback.
 	func apply_stagger(_duration: float = 1.5) -> void:
@@ -854,9 +1091,29 @@ class ParryProjectile extends Area2D:
 		reflected = true
 		lifetime = 3.0
 		velocity = global_position.direction_to(_caster_center()) * velocity.length() * 1.8
-		var sprite := get_child(0) as AnimatedSprite2D
-		sprite.modulate = Color(1.3, 1.85, 1.25)
-		sprite.flip_h = velocity.x < 0.0
+		if get_child_count() > 0:
+			var sprite := get_child(0) as AnimatedSprite2D
+			if sprite:
+				sprite.modulate = Color(1.3, 1.85, 1.25)
+				sprite.flip_h = velocity.x < 0.0
+		queue_redraw()
+
+	func _draw() -> void:
+		if not is_scythe_wave:
+			return
+		var ang_base := velocity.angle()
+		var col := Color(0.45, 1.0, 0.65, 0.95) if reflected else Color(0.95, 0.10, 0.24, 0.95)
+		var core := Color(0.88, 1.0, 0.92, 0.95) if reflected else Color(0.08, 0.01, 0.04, 0.95)
+		var pts := PackedVector2Array()
+		var steps := 10
+		for i in range(steps + 1):
+			var a := ang_base + lerpf(-1.05, 1.05, float(i) / float(steps))
+			pts.append(Vector2(cos(a), sin(a)) * 15.0)
+		for i in range(steps, -1, -1):
+			var a := ang_base + lerpf(-1.05, 1.05, float(i) / float(steps))
+			pts.append(Vector2(cos(a), sin(a)) * 8.5 - Vector2(cos(ang_base), sin(ang_base)) * 4.5)
+		draw_colored_polygon(pts, col)
+		draw_arc(Vector2.ZERO, 12.0, ang_base - 0.85, ang_base + 0.85, 12, core, 2.2)
 
 	func _physics_process(delta: float) -> void:
 		lifetime -= delta
@@ -871,7 +1128,12 @@ class ParryProjectile extends Area2D:
 		var center := _caster_center() if reflected else victim.global_position + Vector2(0.0, -10.0)
 		if reflected:
 			velocity = global_position.direction_to(center) * velocity.length()
-			(get_child(0) as AnimatedSprite2D).flip_h = velocity.x < 0.0
+			if get_child_count() > 0:
+				var sprite := get_child(0) as AnimatedSprite2D
+				if sprite:
+					sprite.flip_h = velocity.x < 0.0
+		if is_scythe_wave:
+			queue_redraw()
 		var next_position := global_position + velocity * delta
 		var query := PhysicsRayQueryParameters2D.create(global_position, next_position, 1)
 		var wall := get_world_2d().direct_space_state.intersect_ray(query)
@@ -885,7 +1147,7 @@ class ParryProjectile extends Area2D:
 		if closest.distance_squared_to(center) > radius * radius:
 			return
 		if reflected:
-			caster.call("take_damage", REFLECTED_DAMAGE)
+			caster.call("take_damage", REFLECTED_DAMAGE, true)
 			queue_free()
 		elif victim.has_method("take_damage"):
 			victim.call("take_damage", 1.0, global_position, self)
