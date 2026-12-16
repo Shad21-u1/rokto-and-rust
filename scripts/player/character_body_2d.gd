@@ -4,6 +4,7 @@ signal health_changed(current_hp, max_hp)
 signal rokto_changed(current: float, max_val: float)
 signal berserk_state_changed(active: bool)
 signal player_died
+signal parry_succeeded
 
 @onready var animated_sprite: AnimatedSprite2D = $AnimatedSprite2D
 
@@ -1082,6 +1083,7 @@ func take_damage(_amount = 1.0, from_pos = Vector2.ZERO, attacker: Node = null):
 	if current_state == State.PARRY and not is_dead and current_state != State.DEAD:
 		add_rokto(40.0)
 		dash_cooldown = 0.0
+		parry_succeeded.emit()
 		_parry_hitstop()
 		if is_instance_valid(attacker) and attacker.has_method("apply_stagger"):
 			attacker.apply_stagger(1.5)

@@ -57,6 +57,10 @@ var key_tex_f: Texture2D = null
 var warm_lights: Array = []
 var cool_lights: Array = []
 var chest_sprite: AnimatedSprite2D = null
+var tutorial_plaques: Array[Control] = []
+var _parry_assist_used: bool = false
+var _parry_assist_active: bool = false
+var _first_parry_shown: bool = false
 
 const GAMEPLAY_ZOOM := Vector2(4.2, 4.2)
 const RV_SPRITES := "res://assets/sprites/ruin_valley/"
@@ -132,7 +136,7 @@ func _ready() -> void:
 	_setup_dialogue_and_audio()
 	_setup_dead_cells_features()
 	_connect_gameplay()
-	_update_objective("FIND THE KEY IN THE TOP-LEFT VAULT  |  HOLD TOWARD WALL + SPACE TO CLIMB")
+	_update_objective("ASCEND THE BELFRY FOR THE ROYAL KEY")
 
 	if bg_music and not bg_music.playing:
 		if bg_music.stream is AudioStreamMP3:
@@ -206,16 +210,13 @@ func _setup_dead_cells_features() -> void:
 	lore_spots.append({
 		"pos": Vector2(288, 928),
 		"lines": [
-			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "The raven tilts its head as its gaze turns to you."},
-			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "Almost as if it has something to say..."},
-			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "('In the distant land of Ravensfall, some say death itself guards the tower.')"}
+			{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "Ravensfall remembers the iron that bound you. Parry their steel—feed the blood."}
 		]
 	})
 	lore_spots.append({
 		"pos": Vector2(424, 272),
 		"lines": [
-			{"speaker": "ROYAL VAULT INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'The Royal Key unlocks the East Keep Ramparts. Within waits the Rusted Colossus.'"},
-			{"speaker": "ROYAL VAULT INSCRIPTION II", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "'Beyond the Keep lies the Grand Colosseum... and the Undead Executioner himself.'"}
+			{"speaker": "VAULT INSCRIPTION", "voice": "narrator", "color": Color(1.0, 0.85, 0.45), "text": "The wardens took to the spires. Turn their fire back to drag them down."}
 		]
 	})
 
@@ -283,6 +284,99 @@ func _setup_dead_cells_features() -> void:
 	interact_text_label.add_theme_constant_override("shadow_offset_y", 1)
 	hbox.add_child(interact_text_label)
 	add_child(interact_prompt)
+	_build_crypt_tutorial_plaques()
+
+func _build_crypt_tutorial_plaques() -> void:
+	for p in tutorial_plaques:
+		if is_instance_valid(p):
+			p.queue_free()
+	tutorial_plaques.clear()
+	const WHITE_KEYS_DIR := "res://assets/sprites/ui/pixel_keys/Tiles White/"
+	var plaque_defs := [
+		{
+			"pos": Vector2(165.0, 876.0),
+			"parts": [
+				{"key": "pxkw_a.png", "label": ""},
+				{"key": "pxkw_d.png", "label": "MOVE"},
+				{"sep": true},
+				{"key": "pxkw_spacebar.png", "label": "JUMP"},
+				{"sep": true},
+				{"key": "pxkw_shift.png", "label": "DASH"},
+			]
+		},
+		{
+			"pos": Vector2(325.0, 876.0),
+			"parts": [
+				{"badge": "LMB", "label": "STRIKE"},
+				{"sep": true},
+				{"badge": "RMB", "label": "PARRY FLASHES"},
+			]
+		},
+		{
+			"pos": Vector2(620.0, 876.0),
+			"parts": [
+				{"key": "pxkw_q.png", "label": "BLOOD MEND (50 ROKTO)"},
+				{"sep": true},
+				{"key": "pxkw_t.png", "label": "OVERDRIVE / BLOOD SACRIFICE"},
+			]
+		},
+	]
+	for pd in plaque_defs:
+		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.z_index = 20
+		panel.scale = Vector2(0.45, 0.45)
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.06, 0.04, 0.10, 0.78)
+		style.border_color = Color(0.46, 0.36, 0.62, 0.72)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(2)
+		style.content_margin_left = 5
+		style.content_margin_right = 6
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		panel.add_theme_stylebox_override("panel", style)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 3)
+		panel.add_child(row)
+		for item in pd["parts"]:
+			if item.has("sep"):
+				var dot := Label.new()
+				dot.text = " • "
+				dot.add_theme_font_size_override("font_size", 8)
+				dot.add_theme_color_override("font_color", Color(0.68, 0.56, 0.76, 0.85))
+				row.add_child(dot)
+				continue
+			if item.has("key"):
+				var kpath: String = WHITE_KEYS_DIR + str(item["key"])
+				if ResourceLoader.exists(kpath):
+					var icon := TextureRect.new()
+					icon.custom_minimum_size = Vector2(12, 12)
+					icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+					icon.texture = load(kpath)
+					row.add_child(icon)
+			elif item.has("badge"):
+				var badge := Label.new()
+				badge.text = "[" + str(item["badge"]) + "]"
+				badge.add_theme_font_size_override("font_size", 8)
+				badge.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86, 1.0))
+				row.add_child(badge)
+			var lbl_str: String = str(item.get("label", ""))
+			if lbl_str != "":
+				var lbl := Label.new()
+				lbl.text = lbl_str
+				lbl.add_theme_font_size_override("font_size", 8)
+				lbl.add_theme_color_override("font_color", Color(0.92, 0.87, 0.80, 0.95))
+				lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+				lbl.add_theme_constant_override("shadow_offset_x", 1)
+				lbl.add_theme_constant_override("shadow_offset_y", 1)
+				row.add_child(lbl)
+		add_child(panel)
+		panel.reset_size()
+		panel.position = pd["pos"] - Vector2(panel.size.x * panel.scale.x * 0.5, 0.0)
+		tutorial_plaques.append(panel)
 
 func _update_interact_prompt() -> void:
 	if not interact_prompt or not player or not is_instance_valid(player):
@@ -319,6 +413,12 @@ func _process(delta: float) -> void:
 
 	if player and is_instance_valid(player) and not player.get("is_dead"):
 		_check_zone_triggers()
+		var fade_out: bool = player.global_position.y < 700.0
+		for pl in tutorial_plaques:
+			if is_instance_valid(pl):
+				var target_a := 0.0 if fade_out else 1.0
+				pl.modulate.a = move_toward(pl.modulate.a, target_a, delta * 2.5)
+				pl.visible = pl.modulate.a > 0.01
 
 	if boss_vbox and boss_vbox.visible and main_boss and is_instance_valid(main_boss):
 		var cur_hp: float = float(main_boss.get("current_health"))
@@ -329,7 +429,7 @@ func _process(delta: float) -> void:
 			main_boss.set("move_speed", 88.0)
 			main_boss.set("dash_speed", 275.0)
 			_play_sfx("boss_telegraph", -3.0)
-			_flash_status("* THE UNDEAD EXECUTIONER: ENOUGH! WITNESS THE ABYSSAL FURY!")
+			_flash_status("UNDEAD EXECUTIONER: RISE, WRAITHS. END HIM.")
 
 	_update_lighting_shader()
 
@@ -456,24 +556,24 @@ func _check_zone_triggers() -> void:
 
 	if px > 620.0 and py < 740.0 and current_checkpoint.x < 600.0:
 		current_checkpoint = Vector2(720, 808)
-		_flash_status("CHECKPOINT REACHED — WALL-CLIMB UP THE BELFRY CHIMNEY")
+		_flash_status("CHECKPOINT — CLIMB THE BELFRY.")
 
 	if px >= 1296.0 and px <= 1560.0 and py <= 284.0 and (current_checkpoint.x < 1280.0 or current_checkpoint.y > 300.0):
 		current_checkpoint = Vector2(1360.0, 256.0)
-		_flash_status("CHECKPOINT — BELFRY SUMMIT! CROSS THE CHASM TO THE ROYAL VAULT")
+		_flash_status("CHECKPOINT — BELFRY SUMMIT.")
 
 	if px < 620.0 and py < 290.0 and current_checkpoint.x > 620.0:
 		current_checkpoint = Vector2(544, 280)
-		_flash_status("CHECKPOINT — ROYAL VAULT REACHED!")
+		_flash_status("CHECKPOINT — ROYAL VAULT.")
 
 	if not gate1_opened and gate1_body and is_instance_valid(gate1_body):
 		if player.global_position.distance_to(gate1_body.global_position) < 92.0:
 			if has_key:
-				_open_gate(gate1_body, "SANCTUM GATE UNLOCKED! ENTER THE EAST KEEP")
+				_open_gate(gate1_body, "SANCTUM GATE UNSEALED.")
 				gate1_opened = true
-				_update_objective("DEFEAT THE RUSTED COLOSSUS IN EAST KEEP TO UNLOCK GATE 2")
+				_update_objective("SHATTER THE RUSTED COLOSSUS")
 			else:
-				_flash_status("LOCKED — FIND THE ROYAL KEY IN THE TOP-LEFT VAULT!")
+				_flash_status("LOCKED — CLAIM THE ROYAL KEY.")
 
 	if px > 2320.0 and py < 450.0 and current_checkpoint.x < 2200.0:
 		current_checkpoint = Vector2(2384, 424)
@@ -481,7 +581,7 @@ func _check_zone_triggers() -> void:
 		for teleporter in teleporter_spots:
 			var waystone: Sprite2D = teleporter["sprite"]
 			waystone.modulate = Color(1.15, 0.95, 1.1)
-		_flash_status("CHECKPOINT & TELEPORTER RUNES ACTIVATED!  |  THE RUSTED COLOSSUS AHEAD")
+		_flash_status("WAYSTONE ACTIVATED.")
 
 	_update_interact_prompt()
 
@@ -492,8 +592,8 @@ func _check_zone_triggers() -> void:
 			mini_boss_intro_done = true
 			mini_boss.set("active", false)
 			_run_boss_dialogue([
-				{"speaker": "THE RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Ancient iron... rust and stone awaken to guard this Keep!"},
-				{"speaker": "THE RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Your mechanical arm shares my bloodline, Nabab. Test it against my fist!"}
+				{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Iron does not bend."},
+				{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Your blood ends here."}
 			], func():
 				if mini_boss and is_instance_valid(mini_boss):
 					mini_boss.set("active", true)
@@ -501,7 +601,7 @@ func _check_zone_triggers() -> void:
 
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		if player.global_position.distance_to(gate2_body.global_position) < 92.0:
-			_flash_status("SEALED BY SKULL GATE — DEFEAT THE RUSTED COLOSSUS!")
+			_flash_status("SEALED — SHATTER THE RUSTED COLOSSUS.")
 
 	if not boss_defeated and px > 3160.0 and py > 760.0:
 		if not is_instance_valid(_colosseum_lock_gate):
@@ -510,19 +610,18 @@ func _check_zone_triggers() -> void:
 			boss_fight_started = true
 			_crossfade_to_boss_music()
 			_run_boss_dialogue([
-				{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "So... the forsaken blade enters the Grand Colosseum."},
-				{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "My scythe has reaped a thousand knights to dust."},
-				{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Draw your steel, Nabab. Let us see what your soul is worth!"}
+				{"speaker": "UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Another traitor crawls from the crypt."},
+				{"speaker": "UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Kneel."}
 			], func():
 				if main_boss and is_instance_valid(main_boss):
 					main_boss.set("active", true)
 				if boss_vbox and boss_hp_bar and boss_label:
-					boss_label.text = "THE UNDEAD EXECUTIONER [BOSS]"
+					boss_label.text = "UNDEAD EXECUTIONER"
 					boss_hp_bar.max_value = main_boss.get("max_health")
 					boss_hp_bar.value = main_boss.get("current_health")
 					boss_vbox.visible = true
-				_update_objective("DEFEAT THE UNDEAD EXECUTIONER!")
-				_flash_status("BOSS FIGHT STARTED! USE BALCONIES & DASH TO DODGE!")
+				_update_objective("FELL THE UNDEAD EXECUTIONER")
+				_flash_status("THE EXECUTIONER DRAWS STEEL.")
 			)
 
 var _berserk_tween: Tween = null
@@ -610,8 +709,13 @@ func _connect_gameplay() -> void:
 		player.health_changed.connect(_on_player_health_changed)
 	if player and player.has_signal("berserk_state_changed"):
 		player.berserk_state_changed.connect(_on_player_berserk_changed)
+	if player and player.has_signal("parry_succeeded"):
+		player.parry_succeeded.connect(_on_player_parry_succeeded)
 	if player and player.has_signal("player_died"):
 		player.player_died.connect(_on_player_died)
+	var crypt_skel := get_node_or_null("PLACEHOLDERS/Mob_CryptSkeleton")
+	if crypt_skel and crypt_skel.has_signal("windup_started"):
+		crypt_skel.windup_started.connect(_on_crypt_skeleton_windup)
 
 	if key_area:
 		key_area.body_entered.connect(_on_key_body_entered)
@@ -642,8 +746,8 @@ func _on_key_body_entered(body: Node) -> void:
 		return
 	has_key = true
 	_play_sfx("key_pickup", -3.0)
-	_flash_status("ROYAL KEY COLLECTED! HEAD RIGHT ACROSS THE SKY BRIDGES")
-	_update_objective("CROSS THE SKY BRIDGES & UNLOCK SANCTUM GATE")
+	_flash_status("ROYAL KEY CLAIMED.")
+	_update_objective("UNLOCK THE SANCTUM GATE")
 	if key_area:
 		var tw := create_tween()
 		tw.tween_property(key_area, "scale", Vector2(1.5, 1.5), 0.18)
@@ -683,8 +787,32 @@ func _on_mini_boss_defeated(_node: Node) -> void:
 	_keep_lock_gate = null
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		gate2_opened = true
-		_open_gate(gate2_body, "THE RUSTED COLOSSUS SLAIN! COLOSSEUM GATE OPEN!")
-	_update_objective("DESCEND THE GRAND STAIRS INTO THE BOSS COLOSSEUM")
+		_open_gate(gate2_body, "THE COLOSSUS FALLS. COLOSSEUM UNSEALED.")
+	_update_objective("DESCEND TO THE COLOSSEUM")
+
+func _on_crypt_skeleton_windup(enemy: Node2D) -> void:
+	if _parry_assist_used or not player or not is_instance_valid(player) or player.get("is_dead") or not is_instance_valid(enemy):
+		return
+	if player.global_position.distance_to(enemy.global_position) > 140.0:
+		return
+	_parry_assist_used = true
+	_parry_assist_active = true
+	Engine.time_scale = 0.35
+	_flash_status("PARRY THE FLASH! [RMB]")
+	var timer := get_tree().create_timer(0.60, true, false, true)
+	timer.timeout.connect(func():
+		if _parry_assist_active:
+			_parry_assist_active = false
+			Engine.time_scale = 1.0
+	)
+
+func _on_player_parry_succeeded() -> void:
+	if _parry_assist_active:
+		_parry_assist_active = false
+		Engine.time_scale = 1.0
+	if not _first_parry_shown:
+		_first_parry_shown = true
+		_flash_status("SHATTERED! STRIKE FOR CRIT — [T] FOR BLOOD OVERDRIVE")
 
 func _on_main_boss_defeated(_node: Node) -> void:
 	boss_defeated = true
@@ -697,15 +825,16 @@ func _on_main_boss_defeated(_node: Node) -> void:
 		tw.tween_property(boss_music, "volume_db", -40.0, 1.2)
 		tw.finished.connect(boss_music.stop)
 	_run_boss_dialogue([
-		{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Impossible... my scythe shattered by a lone shadow..."},
-		{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "The Cathedral yields to you, Nabab. Claim your dawn."}
+		{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "The Executioner falls. Beyond this spire, the Betrayer waits."}
 	], func():
-		_update_objective("VICTORY! ACT I: CATHEDRAL OF RUST CLEARED  (PRESS [R] TO REPLAY | [ESC] MAIN MENU)")
-		_flash_status("VICTORY! YOU CONQUERED THE UNDEAD EXECUTIONER!")
+		_update_objective("ACT I COMPLETE  •  [R] REPLAY  •  [ESC] MENU")
+		_flash_status("ACT I COMPLETE.")
 	)
 
 func _on_player_died() -> void:
-	_flash_status("NABAB FELL... RETURNING TO THE CHECKPOINT")
+	_parry_assist_active = false
+	Engine.time_scale = 1.0
+	_flash_status("NABAB FELL.")
 	_release_lock_gate(_keep_lock_gate)
 	_keep_lock_gate = null
 	_release_lock_gate(_colosseum_lock_gate)
@@ -832,19 +961,21 @@ func _build_parkour_gauntlet_nodes() -> void:
 	for sp_def in [
 		{"name": "BelfryWallSpikeLeft", "pos": Vector2(1414.0, 704.0), "rot": PI * 0.5, "w": 48.0},
 		{"name": "BelfryWallSpikeRight", "pos": Vector2(1514.0, 448.0), "rot": -PI * 0.5, "w": 48.0},
-		{"name": "ChasmSpikesLeft", "pos": Vector2(904.0, 336.0), "rot": 0.0, "w": 208.0},
-		{"name": "ChasmSpikesRight", "pos": Vector2(1168.0, 336.0), "rot": 0.0, "w": 256.0},
+		{"name": "ChasmSpikesLeft", "pos": Vector2(904.0, 352.0), "rot": 0.0, "w": 208.0},
+		{"name": "ChasmSpikesRight", "pos": Vector2(1168.0, 352.0), "rot": 0.0, "w": 256.0},
 	]:
 		var area := Area2D.new()
 		area.name = sp_def["name"]
 		area.position = sp_def["pos"]
 		area.rotation = sp_def["rot"]
+		area.z_index = 4
 		area.collision_layer = 0
 		area.collision_mask = 4
 		var cs := CollisionShape2D.new()
 		var rect := RectangleShape2D.new()
-		rect.size = Vector2(float(sp_def["w"]) - 6.0, 12.0)
+		rect.size = Vector2(float(sp_def["w"]) - 4.0, 14.0)
 		cs.shape = rect
+		cs.position = Vector2(0.0, -1.0)
 		area.add_child(cs)
 		area.add_to_group("hazards_spikes")
 		_set_repeating_spike_sprite(area, RV_SPRITES + "spike_up.png", float(sp_def["w"]))
@@ -902,6 +1033,8 @@ func _set_repeating_spike_sprite(parent_node: Node, tex_path: String, width_px: 
 	s.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	s.region_enabled = true
 	s.region_rect = Rect2(0, 0, width_px, 16)
+	s.z_index = 4
+	s.modulate = Color(0.72, 0.68, 0.78, 1.0)
 	parent_node.add_child(s)
 
 func _set_gate_sprite(gate_node: Node, tex_path: String, gate_scale: Vector2) -> void:
@@ -1017,7 +1150,8 @@ func _build_world_tiles() -> void:
 	_fill_solid_box(0, 66, 240, 70)
 
 	# ZONE 1: Sunken Entrance Crypt (x=0..38, enclosed ceiling y=20..36 so upper vault is NEVER visible!)
-	_fill_solid_box(0, 20, 81, 36)   # Thick 17-tile stone ceiling separating Lower Crypt/Nave from Upper Ramparts
+	_fill_solid_box(0, 20, 49, 36)   # Stone ceiling separating Lower Crypt/Nave from Vault & Vault Guard Ledge
+	_fill_solid_box(50, 22, 80, 36)  # Sunken base 1 tile below Belfry chasm spikes (y=20..21 open air!)
 	_fill_solid_box(0, 58, 38, 65)
 	_place_platform(24, 55, 6)
 	_place_platform(32, 52, 6)
@@ -1042,9 +1176,7 @@ func _build_world_tiles() -> void:
 
 	# ZONE 4: Upper Sky Ramparts, Chasm Parkour & Royal Key Vault (x=20..146)
 	_fill_solid_box(0, 1, 19, 19)     # Thick far-left enclosing wall
-	_fill_solid_box(63, 14, 64, 23)   # Narrow mid-chasm wall-hang stone pillar (x=1008..1040)
-	_fill_solid_box(50, 21, 62, 23)   # West chasm spike floor (y=21 -> surface 344 px)
-	_fill_solid_box(65, 21, 80, 23)   # East chasm spike floor (y=21 -> surface 344 px)
+	_fill_solid_box(63, 14, 64, 24)   # Narrow mid-chasm wall-hang stone pillar (x=1008..1040)
 	_fill_solid_box(41, 16, 49, 19)   # Vault Guard Ledge (y=16 -> 264 px surface, Mob_RampartHound)
 	# Royal Key Vault (x=20..40)
 	_fill_solid_box(20, 1, 38, 7)     # Thick vault roof (bottom y=8 -> 128 px)

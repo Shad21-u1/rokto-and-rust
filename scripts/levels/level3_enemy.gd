@@ -1,6 +1,7 @@
 extends Area2D
 
 signal defeated(enemy_node)
+signal windup_started(enemy: Node2D)
 
 @export var enemy_name: String = "THE RUSTED COLOSSUS"
 @export_enum("skeleton_guard", "boss_overlord", "skeleton", "bat", "slime", "ceiling_slime", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss", "undead_executioner", "mecha_golem", "hooded_knight", "wisp") var enemy_type: String = "gothic_skeleton"
@@ -445,6 +446,7 @@ func _begin_windup(attack: Attack, target_x: float) -> void:
 		_windup_duration *= 0.82
 	_set_facing(_attack_dir)
 	_play_idle()
+	windup_started.emit(self)
 	if anim_sprite.sprite_frames.has_animation("telegraph"):
 		anim_sprite.play("telegraph")
 	anim_sprite.pause()

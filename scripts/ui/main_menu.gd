@@ -25,9 +25,9 @@ var moveset_anim_index: int = 0
 var moveset_timer: float = 0.0
 const MOVESET_CYCLE = ["sword", "mech arm_1", "dodge"]
 const MOVESET_NAMES = [
-	"▶ PREVIEW: [LMB / J] VOID BLADE SLICE",
-	"▶ PREVIEW: [T / K] MECH ARM OVERDRIVE",
-	"▶ PREVIEW: [M / C / SHIFT] SHADOW PHASE DODGE"
+	"VOID BLADE  [LMB / J]",
+	"BLOOD OVERDRIVE  [T / K]",
+	"PHANTOM DASH  [SHIFT / C]"
 ]
 
 # Options nodes
@@ -67,11 +67,10 @@ var loading_timer: float = 0.0
 var loading_callback: Callable = Callable()
 var loading_dots_timer: float = 0.0
 var loading_tips: Array = [
-	"TIP: Time a steel parry [RMB / E] against a strike or fireball to gain 40 Rokto.",
-	"TIP: Spend 50 Rokto on Blood Mend [Q] to restore 1 HP, or save 100 for Berserk [T / K].",
-	"TIP: A successful parry resets Phantom Dash [SHIFT / C] and staggers melee attackers for a critical hit.",
-	"TIP: Watch the Rusted Colossus wind up, then dodge its fist or deflect the projectile.",
-	"TIP: At half health, the Undead Executioner summons wraiths and attacks faster."
+	"STEEL PARRY [RMB]: Deflect strikes and fireballs to gain 40 Rokto.",
+	"BLOOD MEND [Q]: Spend 50 Rokto to restore 1 HP.",
+	"BLOOD SACRIFICE [T]: Burn 100 Rokto—or 1 HP—to unleash Blood Overdrive.",
+	"BOSS COUNTERS: Reflect boss projectiles back to stagger perched wardens."
 ]
 
 var pop_font: Font = null
@@ -135,7 +134,7 @@ func _process(delta: float):
 		for i in range(dot_count):
 			dots += " ."
 		if loading_subtitle:
-			loading_subtitle.text = "SYNCHRONIZING TIMELINE" + dots
+			loading_subtitle.text = "ENTERING RAVENSFALL" + dots
 
 		if loading_progress >= 100.0 and loading_timer >= LOADING_DURATION:
 			finish_loading_sequence()
@@ -233,7 +232,7 @@ func build_metroidvania_ui():
 	build_char_select_view()
 	# 3. Options View
 	build_options_view()
-	# 4. Loading Screen View (Running Nobab)
+	# 4. Loading Screen View (Running Nabab)
 	build_loading_screen_view()
 
 # ================= LEVEL 3 SLOW-MOVING ANIMATED BACKGROUND =================
@@ -442,9 +441,9 @@ func build_loading_screen_view():
 	loading_subtitle.add_theme_color_override("font_color", Color(0.85, 0.78, 0.92, 0.85))
 	loading_container.add_child(loading_subtitle)
 
-	# 3. Center Stage: Running Nobab!
+	# 3. Center Stage: Running Nabab!
 	var stage = Control.new()
-	stage.name = "NobabRunningStage"
+	stage.name = "NababRunningStage"
 	stage.set_anchors_preset(PRESET_CENTER)
 	stage.custom_minimum_size = Vector2(700, 200)
 	stage.offset_left = -350
@@ -474,7 +473,7 @@ func build_loading_screen_view():
 	runner_glow.color = Color(0.85, 0.25, 0.15, 0.6)
 	stage.add_child(runner_glow)
 
-	# Speed dust particles shooting backwards behind Nobab's sprint
+	# Speed dust particles shooting backwards behind Nabab's sprint
 	loading_dust_particles = CPUParticles2D.new()
 	loading_dust_particles.name = "RunningDust"
 	loading_dust_particles.position = Vector2(330, 168)
@@ -490,9 +489,9 @@ func build_loading_screen_view():
 	loading_dust_particles.color = Color(0.9, 0.78, 0.45, 0.7)
 	stage.add_child(loading_dust_particles)
 
-	# Nobab Running Sprite!
+	# Nabab Running Sprite!
 	loading_nobab_sprite = AnimatedSprite2D.new()
-	loading_nobab_sprite.name = "LoadingNobabSprite"
+	loading_nobab_sprite.name = "LoadingNababSprite"
 	loading_nobab_sprite.position = Vector2(350, 85)
 	loading_nobab_sprite.scale = Vector2(4.5, 4.5)
 	loading_nobab_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
