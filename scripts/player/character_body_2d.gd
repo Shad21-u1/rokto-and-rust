@@ -411,13 +411,17 @@ func _check_wall_stick():
 		var wn = get_wall_normal()
 		if abs(wn.x) > 0.7:
 			var pressing_into_wall = (move_input != 0.0 and sign(move_input) == -sign(wn.x))
+			var hit_opposite_wall = (absf(last_wall_normal_x) > 0.5 and signf(wn.x) != signf(last_wall_normal_x))
 			if current_state == State.WALL_SLIDE:
 				last_wall_normal_x = wn.x
 				wall_coyote_timer = WALL_COYOTE_TIME
-			elif current_state == State.JUMP and wall_jump_lock_timer <= 0.0 and pressing_into_wall:
+			elif current_state == State.JUMP and (wall_jump_lock_timer <= 0.0 or hit_opposite_wall) and pressing_into_wall:
 				last_wall_normal_x = wn.x
 				wall_coyote_timer = WALL_COYOTE_TIME
+				wall_jump_lock_timer = 0.0
 				air_jumps_remaining = MAX_AIR_JUMPS
+				if velocity.y > WALL_SLIDE_SPEED:
+					velocity.y = WALL_SLIDE_SPEED
 				change_state(State.WALL_SLIDE)
 	elif current_state == State.WALL_SLIDE:
 		change_state(State.JUMP)
@@ -508,6 +512,8 @@ func _handle_wall_slide_movement(_delta: float):
 	velocity.x = -last_wall_normal_x * 24.0
 	if animated_sprite:
 		animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+		if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_slide") and animated_sprite.animation != "wall_slide":
+			animated_sprite.play("wall_slide")
 
 func _unhandled_input(event: InputEvent):
 	if controls_locked or is_dead or current_state in [State.DEAD, State.HEAL]:

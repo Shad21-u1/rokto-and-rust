@@ -1,162 +1,218 @@
 class_name NababHudBar
 extends Control
 
-const HUD_FRAME := preload("res://assets/sprites/ui/nabab_v2_hud_frame.png")
-const HP_MASK := preload("res://assets/sprites/ui/nabab_v2_hud_fill_mask.png")
-const HP_SLOT := Rect2(13, 2, 22, 6)
-const HP_COLOR := Color("#cc1f34")
+const FRIEND_HP_STRIP_PATH := "res://assets/sprites/ui/nabab_friend_hp_bar.png"
+const FRIEND_RAGE_STRIP_PATH := "res://assets/sprites/ui/nabab_friend_rage_bar.png"
+const FRAME_COUNT := 5
+const FRAME_W := 67
+const FRAME_H := 30
+const ANIM_FPS := 8.333
+const BAR_SLOT := Rect2(5.0, 1.0, 29.0, 4.0)
 
-var current_ratio: float = 1.0
-var _target_ratio := 1.0
-var _frame: TextureRect
-var _hp_progress: TextureProgressBar
-var _hp_tween: Tween
-var _flash_tween: Tween
+var _hp_frames: Array[AtlasTexture] = []
+var _rage_frames: Array[AtlasTexture] = []
+var _bar_sprite: TextureRect
+var _hp_trail_rect: ColorRect
+var _hp_fill_rect: ColorRect
+var _rokto_bg_rect: ColorRect
+var _rokto_fill_rect: ColorRect
+var _hint_label: Label
+
 var _base_pos: Vector2 = Vector2.ZERO
-var _rokto := 0.0
-var _rokto_ratio := 0.0
-var _current_hp := 5.0
-var _mend_ready := false
-var _pulse := 0.0
+var _eff_scale: Vector2 = Vector2(3.8, 3.8)
+var _current_hp: float = 5.0
+var _max_hp: float = 5.0
+var _trail_ratio: float = 1.0
+var _rokto: float = 0.0
+var _max_rokto: float = 100.0
+var _is_berserk: bool = false
+var _damage_flash: float = 0.0
+var _shake_timer: float = 0.0
+var _pulse_time: float = 0.0
+var _anim_time: float = 0.0
+var _anim_idx: int = 0
 
 static func attach_to_hud(hud_root: Control, top_left_pos: Vector2 = Vector2(22.0, 16.0), hud_scale: Vector2 = Vector2(8.5, 8.0)) -> NababHudBar:
-	if not hud_root:
+	if hud_root == null:
 		return null
-	var existing := hud_root.get_node_or_null("NababHudBar") as NababHudBar
-	if existing:
-		return existing
-
-	var old_health := hud_root.get_node_or_null("HEALTH")
-	if old_health:
-		old_health.visible = false
-
-	var bar := load("res://scripts/ui/nabab_hud_bar.gd").new() as NababHudBar
+	for child in hud_root.get_children():
+		if child is NababHudBar:
+			return child
+	var bar := NababHudBar.new()
 	bar.name = "NababHudBar"
-	bar.position = top_left_pos
 	bar._base_pos = top_left_pos
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.scale = hud_scale
+	bar._eff_scale = Vector2(3.8, 3.8) if hud_scale.x > 5.0 else hud_scale
+	bar.position = top_left_pos
 	hud_root.add_child(bar)
-	bar._build()
 	return bar
 
-func _build() -> void:
-	set_process(false)
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	size = HUD_FRAME.get_size()
+	var bar_w := float(FRAME_W) * _eff_scale.x
+	var bar_h := float(FRAME_H) * _eff_scale.y
+	custom_minimum_size = Vector2(bar_w, bar_h + 24.0)
+	size = custom_minimum_size
 
-	var backing := _add_texture_layer(HP_MASK)
-	backing.name = "HealthBacking"
-	backing.modulate = Color("#18151c")
+	_hp_frames = _slice_strip(FRIEND_HP_STRIP_PATH)
+	_rage_frames = _slice_strip(FRIEND_RAGE_STRIP_PATH)
 
-	# Crop the fill texture to its slot so percentages exclude the portrait.
-	var slot_texture := AtlasTexture.new()
-	slot_texture.atlas = HP_MASK
-	slot_texture.region = HP_SLOT
-	slot_texture.filter_clip = true
+	_bar_sprite = TextureRect.new()
+	_bar_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_bar_sprite.stretch_mode = TextureRect.STRETCH_SCALE
+	_bar_sprite.size = Vector2(bar_w, bar_h)
+	add_child(_bar_sprite)
 
-	_hp_progress = TextureProgressBar.new()
-	_hp_progress.name = "HealthFill"
-	_hp_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hp_progress.texture_progress = slot_texture
-	_hp_progress.tint_progress = HP_COLOR
-	_hp_progress.fill_mode = TextureProgressBar.FILL_LEFT_TO_RIGHT
-	_hp_progress.max_value = 100.0
-	_hp_progress.step = 0.1
-	_hp_progress.value = 100.0
-	_hp_progress.position = HP_SLOT.position
-	_hp_progress.size = HP_SLOT.size
-	add_child(_hp_progress)
+	_hp_trail_rect = ColorRect.new()
+	_hp_trail_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_trail_rect.color = Color(1.0, 0.72, 0.28, 0.92)
+	_hp_trail_rect.position = BAR_SLOT.position * _eff_scale
+	_hp_trail_rect.size = BAR_SLOT.size * _eff_scale
+	_bar_sprite.add_child(_hp_trail_rect)
 
-	_frame = _add_texture_layer(HUD_FRAME)
-	_frame.name = "HealthFrame"
+	_hp_fill_rect = ColorRect.new()
+	_hp_fill_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_fill_rect.color = Color(0.84, 0.12, 0.16, 1.0)
+	_hp_fill_rect.position = BAR_SLOT.position * _eff_scale
+	_hp_fill_rect.size = BAR_SLOT.size * _eff_scale
+	_bar_sprite.add_child(_hp_fill_rect)
 
-func _add_texture_layer(texture: Texture2D) -> TextureRect:
-	var layer := TextureRect.new()
-	layer.texture = texture
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.size = size
-	add_child(layer)
-	return layer
+	# Slim compact Rokto gauge tucked cleanly beneath the bar slot
+	var rokto_w := BAR_SLOT.size.x * _eff_scale.x
+	_rokto_bg_rect = ColorRect.new()
+	_rokto_bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rokto_bg_rect.color = Color(0.08, 0.05, 0.09, 0.90)
+	_rokto_bg_rect.position = Vector2(BAR_SLOT.position.x * _eff_scale.x, bar_h + 2.0)
+	_rokto_bg_rect.size = Vector2(rokto_w, 4.0)
+	add_child(_rokto_bg_rect)
 
-func set_rokto(current: float, max_val: float) -> void:
-	_rokto = current
-	_rokto_ratio = clampf(current / max_val, 0.0, 1.0) if max_val > 0.0 else 0.0
-	_mend_ready = current >= 50.0
-	set_process(_rokto_ratio >= 1.0)
-	queue_redraw()
+	_rokto_fill_rect = ColorRect.new()
+	_rokto_fill_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rokto_fill_rect.color = Color(0.76, 0.10, 0.28, 1.0)
+	_rokto_fill_rect.position = Vector2.ZERO
+	_rokto_fill_rect.size = Vector2(0.0, 4.0)
+	_rokto_bg_rect.add_child(_rokto_fill_rect)
 
-func _process(delta: float) -> void:
-	_pulse = fmod(_pulse + delta * 5.0, TAU)
-	queue_redraw()
+	_hint_label = Label.new()
+	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_label.position = Vector2(2.0, bar_h + 8.0)
+	_hint_label.add_theme_font_size_override("font_size", 11)
+	_hint_label.add_theme_color_override("font_color", Color(0.92, 0.84, 0.78, 0.92))
+	_hint_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.02, 0.04, 0.95))
+	_hint_label.add_theme_constant_override("shadow_offset_x", 1)
+	_hint_label.add_theme_constant_override("shadow_offset_y", 1)
+	add_child(_hint_label)
 
-func _draw() -> void:
-	# Use the HP slot's horizontal bounds and draw beneath the frame in screen pixels.
-	var meter_origin := Vector2(HP_SLOT.position.x, HUD_FRAME.get_height() + 1.0)
-	draw_set_transform(meter_origin, 0.0, Vector2.ONE / scale)
-	var width := roundf(HP_SLOT.size.x * scale.x)
-	var track := Rect2(0, 0, width, 6)
-	var fill := Color("ce123b")
-	if _rokto_ratio >= 1.0:
-		var intensity := 0.5 + 0.5 * sin(_pulse)
-		fill = Color("ff3934").lerp(Color("ffce58"), intensity)
-		draw_rect(track.grow(5), Color(1.0, 0.14, 0.05, 0.15 + intensity * 0.25))
-	draw_rect(track.grow(2), Color("190d1c"))
-	draw_rect(track, Color("49182a"))
-	if _rokto_ratio > 0.0:
-		var filled := width * _rokto_ratio
-		draw_rect(Rect2(0, 0, filled, 6), fill)
-		draw_rect(Rect2(0, 0, filled, 1), fill.lightened(0.5))
-	draw_rect(Rect2(floorf(width * 0.5), 0, 1, 6), Color("190d1c"))
-	var t_hint := ""
-	if _rokto >= 100.0:
-		t_hint = "T: BLOOD OVERDRIVE!"
-	elif _current_hp > 1.0:
-		t_hint = "T: SACRIFICE (1 HP)"
-	var tag := ""
-	if _mend_ready and not t_hint.is_empty():
-		tag = "Q: HEAL    " + t_hint
-	elif _mend_ready:
-		tag = "Q: HEAL"
-	else:
-		tag = t_hint
-	if not tag.is_empty():
-		var font := get_theme_default_font()
-		var hint_col := Color("ff6b7a") if (_rokto < 100.0 and not _mend_ready) else Color("ffda98")
-		draw_string_outline(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color("190d1c"))
-		draw_string(font, Vector2(0, 23), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hint_col)
+	_refresh_visuals()
+
+func _slice_strip(path: String) -> Array[AtlasTexture]:
+	var out: Array[AtlasTexture] = []
+	if not ResourceLoader.exists(path):
+		return out
+	var tex := load(path) as Texture2D
+	if tex == null:
+		return out
+	for i in range(FRAME_COUNT):
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = Rect2(float(i * FRAME_W), 0.0, float(FRAME_W), float(FRAME_H))
+		out.append(at)
+	return out
 
 func set_health(current_hp: float, max_hp: float) -> void:
-	_current_hp = current_hp
-	queue_redraw()
-	if not _hp_progress:
+	var prev_hp := _current_hp
+	_max_hp = maxf(max_hp, 1.0)
+	_current_hp = clampf(current_hp, 0.0, _max_hp)
+	if _current_hp < prev_hp:
+		_damage_flash = 1.0
+		_shake_timer = 0.22
+	else:
+		_trail_ratio = maxf(_trail_ratio, _current_hp / _max_hp)
+	_refresh_visuals()
+
+func set_rokto(current: float, max_val: float) -> void:
+	_max_rokto = maxf(max_val, 1.0)
+	_rokto = clampf(current, 0.0, _max_rokto)
+	_refresh_visuals()
+
+func set_berserk(active: bool) -> void:
+	if _is_berserk == active:
 		return
-	var target_ratio := clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)
-	if is_equal_approx(target_ratio, _target_ratio):
+	_is_berserk = active
+	_refresh_visuals()
+
+func _process(delta: float) -> void:
+	_pulse_time += delta
+	_anim_time += delta
+	var frame_step := 1.0 / ANIM_FPS
+	if _anim_time >= frame_step:
+		_anim_time = fmod(_anim_time, frame_step)
+		_anim_idx = (_anim_idx + 1) % FRAME_COUNT
+		_apply_active_frame()
+
+	var hp_ratio := clampf(_current_hp / maxf(_max_hp, 1.0), 0.0, 1.0)
+	if _trail_ratio > hp_ratio:
+		_trail_ratio = maxf(hp_ratio, _trail_ratio - delta * 0.55)
+	if _damage_flash > 0.0:
+		_damage_flash = maxf(0.0, _damage_flash - delta * 4.5)
+	if _shake_timer > 0.0:
+		_shake_timer = maxf(0.0, _shake_timer - delta)
+		var amp := 4.5 * (_shake_timer / 0.22)
+		position = _base_pos + Vector2(sin(_pulse_time * 58.0) * amp, cos(_pulse_time * 47.0) * amp * 0.6)
+	elif position != _base_pos:
+		position = _base_pos
+
+	if _hp_trail_rect:
+		_hp_trail_rect.size.x = BAR_SLOT.size.x * _eff_scale.x * _trail_ratio
+	if _bar_sprite:
+		if _current_hp <= 0.0:
+			_bar_sprite.modulate = Color(0.42, 0.36, 0.38, 0.85)
+		elif _damage_flash > 0.0:
+			_bar_sprite.modulate = Color(1.0 + _damage_flash * 0.45, 0.55, 0.55, 1.0)
+		elif _is_berserk:
+			var p := 0.5 + 0.5 * sin(_pulse_time * 10.0)
+			_bar_sprite.modulate = Color(1.0, 0.86 + 0.14 * p, 0.80 + 0.16 * p, 1.0)
+		else:
+			_bar_sprite.modulate = Color.WHITE
+
+	if _hp_fill_rect:
+		if _is_berserk:
+			var bp := 0.5 + 0.5 * sin(_pulse_time * 10.0)
+			_hp_fill_rect.color = Color(0.96, 0.22 + 0.42 * bp, 0.12 + 0.08 * bp, 1.0)
+		else:
+			_hp_fill_rect.color = Color(0.84, 0.12, 0.16, 1.0)
+
+	if _rokto_fill_rect:
+		var r_ratio := clampf(_rokto / maxf(_max_rokto, 1.0), 0.0, 1.0)
+		if r_ratio >= 0.999 or _is_berserk:
+			var rp := 0.5 + 0.5 * sin(_pulse_time * 8.0)
+			_rokto_fill_rect.color = Color(0.95, 0.24 + 0.54 * rp, 0.14 + 0.12 * rp, 1.0)
+		else:
+			_rokto_fill_rect.color = Color(0.76, 0.10, 0.28, 1.0)
+
+func _apply_active_frame() -> void:
+	if not _bar_sprite:
 		return
-	var took_damage := target_ratio < _target_ratio
-	_target_ratio = target_ratio
+	var frames := _rage_frames if (_is_berserk and _rage_frames.size() == FRAME_COUNT) else _hp_frames
+	if frames.size() == FRAME_COUNT:
+		_bar_sprite.texture = frames[_anim_idx]
 
-	if _hp_tween and _hp_tween.is_valid():
-		_hp_tween.kill()
-	_hp_tween = create_tween()
-	_hp_tween.tween_method(_update_health_fill, current_ratio, _target_ratio, 0.38) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+func _refresh_visuals() -> void:
+	_apply_active_frame()
+	if _hp_fill_rect:
+		var hp_ratio := clampf(_current_hp / maxf(_max_hp, 1.0), 0.0, 1.0)
+		_hp_fill_rect.size.x = BAR_SLOT.size.x * _eff_scale.x * hp_ratio
 
-	if took_damage:
-		if _flash_tween and _flash_tween.is_valid():
-			_flash_tween.kill()
-		_hp_progress.tint_progress = Color("#ff7487")
-		_frame.modulate = Color(1.6, 1.16, 1.2)
-		position = _base_pos + Vector2(-4.0, 2.0)
-		_flash_tween = create_tween().set_parallel()
-		_flash_tween.tween_property(_hp_progress, "tint_progress", HP_COLOR, 0.30) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_flash_tween.tween_property(_frame, "modulate", Color.WHITE, 0.30) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_flash_tween.tween_property(self, "position", _base_pos, 0.22) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _rokto_fill_rect and _rokto_bg_rect:
+		var r_ratio := clampf(_rokto / maxf(_max_rokto, 1.0), 0.0, 1.0)
+		_rokto_fill_rect.size.x = _rokto_bg_rect.size.x * r_ratio
 
-func _update_health_fill(ratio: float) -> void:
-	current_ratio = ratio
-	_hp_progress.value = ratio * 100.0
+	if _hint_label:
+		if _is_berserk:
+			_hint_label.text = "BLOOD OVERDRIVE ACTIVE!"
+			_hint_label.add_theme_color_override("font_color", Color(1.0, 0.42, 0.32, 1.0))
+		else:
+			var t_text := "T: BLOOD OVERDRIVE!" if _rokto >= 100.0 else ("T: SACRIFICE (1 HP)" if _current_hp > 1.0 else "T: NEED 100 ROKTO / >1 HP")
+			_hint_label.text = "Q: HEAL | " + t_text
+			_hint_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.34, 1.0) if _rokto >= 100.0 else Color(0.92, 0.84, 0.78, 0.92))

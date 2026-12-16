@@ -24,6 +24,7 @@ extends Node2D
 
 const NababHudBarScript = preload("res://scripts/ui/nabab_hud_bar.gd")
 const TypewriterDialogueScript = preload("res://scripts/ui/typewriter_dialogue.gd")
+const MovingPlatformScript = preload("res://scripts/levels/moving_platform.gd")
 
 var heart_icons: Array = []
 var heart_full_tex: Texture2D = null
@@ -455,9 +456,13 @@ func _check_zone_triggers() -> void:
 
 	if px > 620.0 and py < 740.0 and current_checkpoint.x < 600.0:
 		current_checkpoint = Vector2(720, 808)
-		_flash_status("CHECKPOINT REACHED — DOUBLE-JUMP OR WALL-CLIMB UP THE BELFRY")
+		_flash_status("CHECKPOINT REACHED — WALL-CLIMB UP THE BELFRY CHIMNEY")
 
-	if px < 620.0 and py < 290.0 and current_checkpoint.y > 300.0:
+	if px >= 1296.0 and px <= 1560.0 and py <= 284.0 and (current_checkpoint.x < 1280.0 or current_checkpoint.y > 300.0):
+		current_checkpoint = Vector2(1360.0, 256.0)
+		_flash_status("CHECKPOINT — BELFRY SUMMIT! CROSS THE CHASM TO THE ROYAL VAULT")
+
+	if px < 620.0 and py < 290.0 and current_checkpoint.x > 620.0:
 		current_checkpoint = Vector2(544, 280)
 		_flash_status("CHECKPOINT — ROYAL VAULT REACHED!")
 
@@ -569,6 +574,8 @@ func _release_lock_gate(gate: StaticBody2D) -> void:
 	tw.finished.connect(gate.queue_free)
 
 func _on_player_berserk_changed(active: bool) -> void:
+	if nabab_hud_bar and nabab_hud_bar.has_method("set_berserk"):
+		nabab_hud_bar.call("set_berserk", active)
 	if not darkness_rect or not darkness_rect.material:
 		return
 	var mat := darkness_rect.material as ShaderMaterial
@@ -614,6 +621,7 @@ func _connect_gameplay() -> void:
 	for sp_name in ["Placeholder_Spikes_1", "Placeholder_CeilingSpikes", "Placeholder_Spikes_Trench"]:
 		var sp := get_node_or_null("PLACEHOLDERS/" + sp_name) as Area2D
 		if sp:
+			sp.add_to_group("hazards_spikes")
 			sp.body_entered.connect(_on_spike_body_entered)
 
 	if mini_boss and mini_boss.has_signal("defeated"):
@@ -794,6 +802,96 @@ func _decorate_gameplay_objects() -> void:
 	if gate2_body and ResourceLoader.exists(RV_SPRITES + "sp_boss_gate.png"):
 		_set_gate_sprite(gate2_body, RV_SPRITES + "sp_boss_gate.png", Vector2(1.65, 2.12))
 
+	_build_parkour_gauntlet_nodes()
+
+func _build_parkour_gauntlet_nodes() -> void:
+	var old_gauntlet := get_node_or_null("ParkourGauntlet")
+	if old_gauntlet:
+		remove_child(old_gauntlet)
+		old_gauntlet.queue_free()
+
+	var gauntlet := Node2D.new()
+	gauntlet.name = "ParkourGauntlet"
+	gauntlet.z_index = 2
+	add_child(gauntlet)
+
+	# World-space wall-hang / wall-jump hint at bottom of Belfry chimney
+	var hint := Label.new()
+	hint.name = "BelfryWallHint"
+	hint.text = "HOLD INTO WALL TO CLING + [SPACE] WALL JUMP"
+	hint.position = Vector2(1386.0, 886.0)
+	hint.scale = Vector2(0.45, 0.45)
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.95, 0.88, 0.72, 0.92))
+	hint.add_theme_color_override("font_shadow_color", Color(0.06, 0.03, 0.08, 0.95))
+	hint.add_theme_constant_override("shadow_offset_x", 1)
+	hint.add_theme_constant_override("shadow_offset_y", 1)
+	gauntlet.add_child(hint)
+
+	# Alternating wall spike patches inside Belfry chimney & 2 chasm spike beds heading to Royal Vault
+	for sp_def in [
+		{"name": "BelfryWallSpikeLeft", "pos": Vector2(1414.0, 704.0), "rot": PI * 0.5, "w": 48.0},
+		{"name": "BelfryWallSpikeRight", "pos": Vector2(1514.0, 448.0), "rot": -PI * 0.5, "w": 48.0},
+		{"name": "ChasmSpikesLeft", "pos": Vector2(904.0, 336.0), "rot": 0.0, "w": 208.0},
+		{"name": "ChasmSpikesRight", "pos": Vector2(1168.0, 336.0), "rot": 0.0, "w": 256.0},
+	]:
+		var area := Area2D.new()
+		area.name = sp_def["name"]
+		area.position = sp_def["pos"]
+		area.rotation = sp_def["rot"]
+		area.collision_layer = 0
+		area.collision_mask = 4
+		var cs := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = Vector2(float(sp_def["w"]) - 6.0, 12.0)
+		cs.shape = rect
+		area.add_child(cs)
+		area.add_to_group("hazards_spikes")
+		_set_repeating_spike_sprite(area, RV_SPRITES + "spike_up.png", float(sp_def["w"]))
+		if not Engine.is_editor_hint():
+			area.body_entered.connect(_on_spike_body_entered)
+		gauntlet.add_child(area)
+
+	# Two gothic stonework moving platforms bridging the Royal Vault chasm around the center wall-hang pillar
+	gauntlet.add_child(_make_gothic_moving_platform(
+		"Placeholder_MovingBlock", Vector2(1232.0, 270.0), Vector2(-148.0, 0.0), 55.0, 0.45, 3
+	))
+	gauntlet.add_child(_make_gothic_moving_platform(
+		"VaultLiftPlatform", Vector2(966.0, 276.0), Vector2(-146.0, -14.0), 56.0, 0.55, 3
+	))
+
+func _make_gothic_moving_platform(plat_name: String, start_pos: Vector2, offset: Vector2, speed: float, pause_sec: float, tile_w: int) -> AnimatableBody2D:
+	var body := AnimatableBody2D.new()
+	body.name = plat_name
+	body.set_script(MovingPlatformScript)
+	body.position = start_pos
+	body.set("move_offset", offset)
+	body.set("move_speed", speed)
+	body.set("end_pause", pause_sec)
+	body.collision_layer = 1
+	body.collision_mask = 0
+
+	var half_w := float(tile_w) * 8.0
+	var cs := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(float(tile_w) * 16.0, 8.0)
+	cs.shape = rect
+	cs.position = Vector2(0.0, 4.0)
+	body.add_child(cs)
+
+	if fg_tiles and fg_tiles.tile_set:
+		var tl := TileMapLayer.new()
+		tl.name = "GothicStoneVisual"
+		tl.tile_set = fg_tiles.tile_set
+		tl.collision_enabled = false
+		tl.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tl.position = Vector2(-half_w, -FLOOR_VISUAL_OFFSET)
+		for i in range(tile_w):
+			var coord := TILE_PLAT_L if i == 0 else (TILE_PLAT_R if i == tile_w - 1 else TILE_PLAT_M)
+			tl.set_cell(Vector2i(i, 0), 0, coord)
+		body.add_child(tl)
+	return body
+
 func _set_repeating_spike_sprite(parent_node: Node, tex_path: String, width_px: float) -> void:
 	if not parent_node or not ResourceLoader.exists(tex_path) or parent_node.get_node_or_null("SpikeSprite"):
 		return
@@ -932,29 +1030,26 @@ func _build_world_tiles() -> void:
 	_place_platform(46, 45, 16)        # Upper-left rafters (+5 from mid lane)
 	_place_platform(68, 45, 12)        # Upper-right rafters (+5 from mid lane)
 
-	# ZONE 3: Wall-Jump Belfry Shaft (x=81..102 — smooth 4-5 tile steps, effortless single-jump OR wall-climb!)
-	_fill_solid_box(81, 18, 85, 48)   # Thick left shaft wall (open bottom y=49..57 & top y=10..17)
-	_fill_solid_box(97, 18, 102, 49)  # Thick right shaft wall (open bottom y=50..57 to Spike Gauntlet)
+	# ZONE 3: Twin-Wall Belfry Chimney (x=81..102 — 112px shaft requiring wall-hang & wall-jumps)
+	_fill_solid_box(81, 18, 87, 48)   # Thick left chimney wall (inner face x=1408, open bottom y=49..57)
+	_fill_solid_box(95, 18, 102, 49)  # Thick right chimney wall (inner face x=1520, open bottom y=50..57)
 	_fill_solid_box(81, 58, 102, 65)  # Shaft floor
-	_place_platform(86, 54, 4)
-	_place_platform(92, 50, 4)
-	_place_platform(86, 45, 4)
-	_place_platform(92, 40, 4)
-	_place_platform(86, 35, 4)
-	_place_platform(92, 30, 4)
-	_place_platform(86, 25, 4)
-	_place_platform(92, 20, 4)
-	_fill_solid_box(86, 15, 92, 17)   # Belfry summit landing (y=15 -> 248 px surface)
+	_place_platform(88, 53, 3)        # Low launch step onto chimney walls
+	_place_platform(89, 36, 4)        # Mid-chimney breather ledge
+	_fill_solid_box(81, 16, 87, 17)   # Belfry summit west landing (y=16 -> 264 px surface)
+	_place_platform(88, 16, 7)        # One-way summit hatch across shaft top (climb up cleanly)
+	_fill_solid_box(95, 16, 98, 17)   # Belfry summit east connector to Sky Bridges
 
-	# ZONE 4: Upper Sky Ramparts & Royal Key Vault (x=20..146)
+	# ZONE 4: Upper Sky Ramparts, Chasm Parkour & Royal Key Vault (x=20..146)
 	_fill_solid_box(0, 1, 19, 19)     # Thick far-left enclosing wall
-	_fill_solid_box(70, 16, 80, 19)   # Parapet 1 (y=16 -> 264 px surface)
-	_fill_solid_box(56, 15, 64, 19)   # Parapet 2 (y=15 -> 248 px surface)
-	_fill_solid_box(42, 16, 50, 19)   # Parapet 3 (y=16 -> 264 px surface)
-	# Royal Key Vault (x=20..38)
+	_fill_solid_box(63, 14, 64, 23)   # Narrow mid-chasm wall-hang stone pillar (x=1008..1040)
+	_fill_solid_box(50, 21, 62, 23)   # West chasm spike floor (y=21 -> surface 344 px)
+	_fill_solid_box(65, 21, 80, 23)   # East chasm spike floor (y=21 -> surface 344 px)
+	_fill_solid_box(41, 16, 49, 19)   # Vault Guard Ledge (y=16 -> 264 px surface, Mob_RampartHound)
+	# Royal Key Vault (x=20..40)
 	_fill_solid_box(20, 1, 38, 7)     # Thick vault roof (bottom y=8 -> 128 px)
 	_fill_solid_box(20, 8, 21, 16)    # Vault left wall
-	_fill_solid_box(20, 17, 38, 19)   # Vault floor (top y=17 -> 280 px surface)
+	_fill_solid_box(20, 17, 40, 19)   # Vault floor (top y=17 -> 280 px surface)
 	# East Sky Bridges & Gate 1 Archway
 	_place_bridge(99, 16, 10)
 	_fill_solid_box(110, 15, 122, 19) # Watchtower (top y=15 -> 248 px surface)
@@ -1043,28 +1138,18 @@ func _build_castle_props() -> void:
 		for cx in [3312.0, 3632.0]:
 			_add_vaulted_column(tex_cols, cx, 576.0, 928.0 + FLOOR_VISUAL_OFFSET)
 
-	# Rusted Colossus Lair Dressing (East Keep Sanctum x=2460..2940): hanging iron chains & rising orange furnace embers
-	var chain_path := RV_SPRITES + "sp_chain_parts.png"
-	if ResourceLoader.exists(chain_path):
-		var tex_chain := load(chain_path) as Texture2D
-		if tex_chain:
-			var link_at := AtlasTexture.new()
-			link_at.atlas = tex_chain
-			link_at.region = Rect2(0, 0, 16, 16)
-			for ch_def in [
-				Vector2(2504.0, 7),
-				Vector2(2648.0, 9),
-				Vector2(2720.0, 6),
-				Vector2(2792.0, 9),
-				Vector2(2904.0, 7),
-			]:
-				for idx in range(int(ch_def.y)):
-					var link := Sprite2D.new()
-					link.texture = link_at
-					link.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-					link.position = Vector2(ch_def.x, 136.0 + float(idx) * 16.0)
-					link.modulate = Color(0.84, 0.54, 0.36, 0.90)
-					props_node.add_child(link)
+	# Rusted Colossus Lair Dressing (East Keep Sanctum x=2460..2940): interlocking rusted iron chains & rising orange furnace embers
+	for ch_def in [
+		Vector2(2504.0, 118.0),
+		Vector2(2648.0, 146.0),
+		Vector2(2720.0, 102.0),
+		Vector2(2792.0, 146.0),
+		Vector2(2904.0, 118.0),
+	]:
+		var chain := RustedIronChain.new()
+		chain.position = Vector2(ch_def.x, 128.0)
+		chain.length_px = ch_def.y
+		props_node.add_child(chain)
 
 	var embers := CPUParticles2D.new()
 	embers.name = "KeepFurnaceEmbers"
@@ -1127,9 +1212,9 @@ func _build_animated_lights() -> void:
 		for br in [
 			Vector2(64.0, 928.0), Vector2(248.0, 928.0),       # Z1 Crypt flanking window
 			Vector2(932.0, 864.0), Vector2(1068.0, 864.0),     # Z2 Nave flanking Gargoyle Dais
-			Vector2(1472.0, 928.0), Vector2(1424.0, 240.0),    # Z3 Belfry base & summit
+			Vector2(1472.0, 928.0), Vector2(1376.0, 256.0),    # Z3 Belfry base & west summit
 			Vector2(372.0, 272.0),                             # Z4 Royal Vault beneath Key (clear of left wall!)
-			Vector2(736.0, 256.0), Vector2(920.0, 240.0), Vector2(1200.0, 256.0), # Z4 Ramparts (clear of moving block!)
+			Vector2(736.0, 256.0),                             # Z4 Vault Guard Ledge (clear of moving platforms!)
 			Vector2(1792.0, 240.0), Vector2(1936.0, 240.0), Vector2(2144.0, 256.0), # Watchtower & Gate 1
 			Vector2(1912.0, 928.0), Vector2(2200.0, 928.0),    # Z5 Gauntlet mid-island & east base
 			Vector2(2424.0, 416.0), Vector2(2968.0, 416.0),    # Z6 East Keep entry & Gate 2
@@ -1147,10 +1232,8 @@ func _build_animated_lights() -> void:
 	if lantern_frames:
 		for ln in [
 			Vector2(424.0, 128.0),   # Z4 Royal Vault ceiling
-			Vector2(1504.0, 816.0),  # Z3 Belfry lower ledge underside (y=50 -> bottom 816)
-			Vector2(1504.0, 656.0),  # Z3 Belfry mid ledge underside (y=40 -> bottom 656)
-			Vector2(1504.0, 496.0),  # Z3 Belfry upper-mid ledge underside (y=30 -> bottom 496)
-			Vector2(1504.0, 336.0),  # Z3 Belfry top ledge underside (y=20 -> bottom 336)
+			Vector2(1456.0, 576.0),  # Z3 Belfry mid breather ledge underside
+			Vector2(1464.0, 264.0),  # Z3 Belfry summit hatch underside
 			Vector2(3072.0, 496.0),  # Z7 Descent shaft upper (y=30 -> bottom 496)
 			Vector2(3136.0, 736.0),  # Z7 Descent shaft lower (y=45 -> bottom 736)
 		]:
@@ -1403,3 +1486,32 @@ func _setup_hud_hearts() -> void:
 func _on_player_health_changed(new_hp: float, max_hp: float) -> void:
 	if nabab_hud_bar:
 		nabab_hud_bar.set_health(new_hp, max_hp)
+
+class RustedIronChain extends Node2D:
+	var length_px: float = 120.0
+
+	func _draw() -> void:
+		var dark_iron := Color(0.18, 0.14, 0.14, 0.96)
+		var rust_edge := Color(0.56, 0.31, 0.19, 0.95)
+		var rivet_hi := Color(0.74, 0.48, 0.30, 0.90)
+		var y := 0.0
+		var idx := 0
+		# Ceiling anchor bracket
+		draw_rect(Rect2(-4.0, 0.0, 8.0, 4.0), dark_iron)
+		draw_rect(Rect2(-3.0, 1.0, 6.0, 2.0), rust_edge)
+		y = 4.0
+		while y < length_px:
+			var lh := 7.0
+			if idx % 2 == 0:
+				# Hollow front-facing iron oval link
+				draw_rect(Rect2(-2.5, y, 1.5, lh), dark_iron)
+				draw_rect(Rect2(1.0, y, 1.5, lh), dark_iron)
+				draw_rect(Rect2(-2.5, y, 1.0, lh), rust_edge)
+				draw_rect(Rect2(-1.5, y, 3.0, 1.5), rivet_hi)
+				draw_rect(Rect2(-1.5, y + lh - 1.5, 3.0, 1.5), dark_iron)
+			else:
+				# Edge-on interlocking link
+				draw_rect(Rect2(-1.0, y - 1.5, 2.0, lh + 1.0), dark_iron)
+				draw_rect(Rect2(-1.0, y, 1.0, lh - 1.0), rust_edge)
+			y += 5.5
+			idx += 1

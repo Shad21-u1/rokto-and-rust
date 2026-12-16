@@ -41,9 +41,12 @@ const MELEE_CHASE_LEASH := 260.0
 const MELEE_CHASERS := ["skeleton", "gothic_skeleton", "hell_hound", "burning_ghoul", "hooded_knight"]
 const CLAW_WINDOWS := {
 	"gothic_skeleton": Vector2(0.30, 0.62),
-	"hell_hound": Vector2(0.24, 0.66),
+	"hell_hound": Vector2(0.18, 0.78),
 	"burning_ghoul": Vector2(0.32, 0.68),
 }
+const HOUND_FOOT_OFFSET := 21.0
+const HOUND_GRAVITY := 780.0
+const HOUND_LEAP_VY := -185.0
 const KRONOVI_DIR := "res://assets/sprites/kronovi/"
 const EXECUTIONER_DIR := KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/"
 const GOLEM_DIR := KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/"
@@ -135,7 +138,7 @@ func _setup_visuals() -> void:
 			_add_strip_anim(sf, "attack", GP_DIR + "hell_hound_run.png", 5, 14.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, 6)
-			hit_radius = 16.0
+			hit_radius = maxf(hit_radius, 22.0)
 		"ghost":
 			_add_strip_anim(sf, "idle", GP_DIR + "ghost_idle.png", 7, 8.0, true)
 			_add_strip_anim(sf, "attack", GP_DIR + "ghost_attack.png", 4, 11.0, false)
@@ -291,6 +294,8 @@ var _perch_hits_taken := 0
 var _perch_wraiths_summoned := false
 var _phase2_teleport_triggered := false
 var _plunge_target_x := 0.0
+var _vy: float = 0.0
+var _is_airborne: bool = false
 
 func set_arena_perches(perches: Array[Vector2], ground_y: float) -> void:
 	arena_perches = perches.duplicate()
@@ -352,6 +357,9 @@ func _physics_process(delta: float) -> void:
 			_update_perch_attack(delta, player)
 		State.PLUNGE_RETURN:
 			_update_plunge_return(player)
+
+	if not is_dead and enemy_type == "hell_hound":
+		_update_hound_physics(delta)
 
 func _update_patrol(delta: float, player: Node2D) -> void:
 	if enemy_type in ["bat", "wisp"]:
@@ -536,6 +544,9 @@ func _begin_attack() -> void:
 	_state_time = 0.0
 	_strike_spent = false
 	_reset_hound_pose()
+	if enemy_type == "hell_hound" and not _is_airborne:
+		_vy = HOUND_LEAP_VY
+		_is_airborne = true
 	if enemy_type == "mecha_golem":
 		_next_alternate = not _next_alternate
 	elif enemy_type == "undead_executioner":
@@ -578,8 +589,6 @@ func _update_attack(delta: float, player: Node2D) -> void:
 		var lunge_speed := 0.65
 		var lunge_window := Vector2(0.20, 0.53)
 		if enemy_type == "hell_hound":
-			var flight := clampf(inverse_lerp(0.06, 0.94, progress), 0.0, 1.0)
-			position.y = origin_pos.y - 80.0 * flight * (1.0 - flight)
 			lunge_speed = 1.35
 			lunge_window = Vector2(0.10, 0.73)
 		elif enemy_type == "burning_ghoul":
@@ -589,7 +598,8 @@ func _update_attack(delta: float, player: Node2D) -> void:
 			var lunge := dash_speed * lunge_speed * delta
 			if player:
 				var gap := (player.global_position.x - global_position.x) * _attack_dir
-				lunge = minf(lunge, maxf(0.0, gap - 6.0))
+				var min_gap := 2.0 if enemy_type == "hell_hound" else 6.0
+				lunge = minf(lunge, maxf(0.0, gap - min_gap))
 			_move_horizontal(_attack_dir * lunge)
 	if anim_sprite.animation != &"idle":
 		anim_sprite.frame = frame
@@ -662,14 +672,15 @@ func _attack_start_range(attack: Attack) -> float:
 	return reach
 
 func _strike_height() -> float:
-	return 45.0 if enemy_type in ["mecha_golem", "undead_executioner"] else 30.0
+	return 46.0 if enemy_type in ["mecha_golem", "undead_executioner", "hell_hound"] else 30.0
 
 func _try_strike(player: Node2D) -> void:
 	if not player or not player.has_method("take_damage"):
 		return
 	var relative := player.global_position - global_position
 	var forward := relative.x * _attack_dir
-	if forward < 0.0 or forward > _attack_reach(_attack) or absf(relative.y) > _strike_height():
+	var min_forward := -14.0 if enemy_type == "hell_hound" else -4.0
+	if forward < min_forward or forward > _attack_reach(_attack) or absf(relative.y) > _strike_height():
 		return
 	if _has_line_of_sight(player):
 		_strike_spent = true
@@ -920,6 +931,8 @@ func reset_encounter() -> void:
 	_perch_wraiths_summoned = false
 	_phase2_teleport_triggered = false
 	_last_perch_idx = -1
+	_vy = 0.0
+	_is_airborne = false
 	if anim_sprite:
 		anim_sprite.scale = _base_visual_scale
 	_resume_patrol()
@@ -939,9 +952,55 @@ func _play_idle() -> void:
 
 func _reset_hound_pose() -> void:
 	if enemy_type == "hell_hound":
-		position.y = origin_pos.y
 		anim_sprite.scale = _base_visual_scale
 		anim_sprite.position.y = _base_visual_y
+
+func _update_hound_physics(delta: float) -> void:
+	var space := get_world_2d().direct_space_state
+	var ray_from := global_position + Vector2(0.0, 6.0)
+	var ray_to := global_position + Vector2(0.0, HOUND_FOOT_OFFSET + maxf(5.0, _vy * delta + 5.0))
+	var q := PhysicsRayQueryParameters2D.create(ray_from, ray_to, 1)
+	var hit := space.intersect_ray(q)
+	if _vy >= 0.0 and not hit.is_empty():
+		global_position.y = hit["position"].y - HOUND_FOOT_OFFSET
+		_vy = 0.0
+		_is_airborne = false
+	else:
+		_is_airborne = true
+		_vy = minf(_vy + HOUND_GRAVITY * delta, 520.0)
+		global_position.y += _vy * delta
+	_check_spike_hazard()
+
+func _check_spike_hazard() -> void:
+	if is_dead:
+		return
+	if global_position.y > origin_pos.y + 420.0:
+		_trigger_spike_death()
+		return
+	var feet := global_position + Vector2(0.0, 12.0)
+	for sp in get_tree().get_nodes_in_group("hazards_spikes"):
+		if not (sp is Area2D) or not is_instance_valid(sp):
+			continue
+		var cs := sp.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if not cs or not (cs.shape is RectangleShape2D):
+			continue
+		var half := (cs.shape as RectangleShape2D).size * 0.5 + Vector2(10.0, 10.0)
+		if absf(sp.rotation) > 0.5:
+			half = Vector2(half.y, half.x)
+		var d: Vector2 = (feet - sp.global_position).abs()
+		if d.x <= half.x and d.y <= half.y:
+			_trigger_spike_death()
+			return
+
+func _trigger_spike_death() -> void:
+	if is_dead:
+		return
+	_spawn_teleport_sparks(global_position)
+	_spawn_text_popup("IMPALED!", Color(1.0, 0.25, 0.25))
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		sfx.play("crit_hit", -3.0)
+	_die()
 
 func _has_line_of_sight(target: Node2D) -> bool:
 	var space := get_world_2d().direct_space_state
