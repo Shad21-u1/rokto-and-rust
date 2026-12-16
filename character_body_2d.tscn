@@ -14,8 +14,8 @@ script = ExtResource("1_ij6vw")
 
 [node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="."]
 texture_filter = 1
-position = Vector2(0, -13.4838709677)
-scale = Vector2(0.612903225806, 0.612903225806)
+position = Vector2(0, -17.2593548387)
+scale = Vector2(0.784516129032, 0.784516129032)
 sprite_frames = ExtResource("2_frames")
 animation = &"idle"
 autoplay = "idle"

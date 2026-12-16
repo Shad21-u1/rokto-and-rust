@@ -17,7 +17,6 @@ extends Node2D
 
 @onready var key_area: Area2D = get_node_or_null("PLACEHOLDERS/Placeholder_Key")
 @onready var secret_chest: Area2D = get_node_or_null("PLACEHOLDERS/SecretChest")
-@onready var moving_block: AnimatableBody2D = get_node_or_null("PLACEHOLDERS/Placeholder_MovingBlock")
 @onready var gate1_body: StaticBody2D = get_node_or_null("PLACEHOLDERS/Placeholder_Gate1")
 @onready var gate2_body: StaticBody2D = get_node_or_null("PLACEHOLDERS/Placeholder_Gate2")
 @onready var mini_boss: Area2D = get_node_or_null("PLACEHOLDERS/Placeholder_MiniBoss")
@@ -190,7 +189,13 @@ func _run_boss_dialogue(lines: Array, on_done: Callable) -> void:
 		on_done.call()
 	)
 	dialogue_ui.dialogue_finished.connect(cb[0], CONNECT_ONE_SHOT)
-	dialogue_ui.start_dialogue(lines)
+	var cleaned_lines := lines.duplicate(true)
+	for line: Dictionary in cleaned_lines:
+		var dialogue_text := str(line.get("text", "")).strip_edges()
+		while dialogue_text.begins_with("*"):
+			dialogue_text = dialogue_text.substr(1).strip_edges()
+		line["text"] = dialogue_text
+	dialogue_ui.start_dialogue(cleaned_lines)
 
 func _setup_dead_cells_features() -> void:
 	lore_spots.clear()
@@ -219,74 +224,27 @@ func _setup_dead_cells_features() -> void:
 	teleporter_spots.append({"pos": Vector2(2384, 416), "label": "KEEP RUNE"})
 	teleporter_spots.append({"pos": Vector2(3136, 928), "label": "COLOSSEUM RUNE"})
 
-	# Grounded Gothic Candle-Shrine Lecterns (resting flush on visible flagstone surface!)
-	for lr in lore_spots:
-		var marker := Node2D.new()
-		marker.position = lr["pos"] + Vector2(0.0, FLOOR_VISUAL_OFFSET)
-		marker.z_index = -1
-		var plinth := ColorRect.new()
-		plinth.size = Vector2(22, 5)
-		plinth.position = Vector2(-11, -5)
-		plinth.color = Color(0.26, 0.22, 0.36, 1.0)
-		marker.add_child(plinth)
-		var pillar := ColorRect.new()
-		pillar.size = Vector2(14, 20)
-		pillar.position = Vector2(-7, -25)
-		pillar.color = Color(0.18, 0.16, 0.28, 1.0)
-		marker.add_child(pillar)
-		var trim := ColorRect.new()
-		trim.size = Vector2(16, 3)
-		trim.position = Vector2(-8, -26)
-		trim.color = Color(0.46, 0.39, 0.60, 1.0)
-		marker.add_child(trim)
-		var glyph := ColorRect.new()
-		glyph.size = Vector2(6, 10)
-		glyph.position = Vector2(-3, -20)
-		glyph.color = Color(1.0, 0.82, 0.36, 0.95)
-		marker.add_child(glyph)
-		var candle := ColorRect.new()
-		candle.size = Vector2(2, 5)
-		candle.position = Vector2(-1, -31)
-		candle.color = Color(0.95, 0.88, 0.72, 1.0)
-		marker.add_child(candle)
-		var flame := ColorRect.new()
-		flame.size = Vector2(2, 3)
-		flame.position = Vector2(-1, -34)
-		flame.color = Color(1.0, 0.65, 0.18, 1.0)
-		marker.add_child(flame)
-		add_child(marker)
+	var make_grounded_prop := func(texture: Texture2D, ground: Vector2) -> Sprite2D:
+		var prop := Sprite2D.new()
+		prop.texture = texture
+		prop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		prop.centered = false
+		prop.offset = Vector2(-texture.get_width() * 0.5, -texture.get_height())
+		prop.position = ground + Vector2(0.0, FLOOR_VISUAL_OFFSET)
+		prop.z_index = -1
+		add_child(prop)
+		return prop
 
-	# Grounded Gothic Cyan Obelisk Runes (resting strictly flush on visible stone floor!)
-	for tp in teleporter_spots:
-		var rune := Node2D.new()
-		rune.position = tp["pos"] + Vector2(0.0, FLOOR_VISUAL_OFFSET)
-		rune.z_index = -1
-		var base := ColorRect.new()
-		base.size = Vector2(24, 4)
-		base.position = Vector2(-12, -4)
-		base.color = Color(0.28, 0.24, 0.40, 1.0)
-		rune.add_child(base)
-		var stone := ColorRect.new()
-		stone.size = Vector2(16, 26)
-		stone.position = Vector2(-8, -30)
-		stone.color = Color(0.16, 0.15, 0.26, 1.0)
-		rune.add_child(stone)
-		var cap := ColorRect.new()
-		cap.size = Vector2(10, 4)
-		cap.position = Vector2(-5, -34)
-		cap.color = Color(0.32, 0.28, 0.46, 1.0)
-		rune.add_child(cap)
-		var gem := ColorRect.new()
-		gem.size = Vector2(6, 16)
-		gem.position = Vector2(-3, -25)
-		gem.color = Color(0.28, 0.92, 1.0, 0.92)
-		rune.add_child(gem)
-		var core := ColorRect.new()
-		core.size = Vector2(2, 10)
-		core.position = Vector2(-1, -22)
-		core.color = Color(0.85, 0.98, 1.0, 1.0)
-		rune.add_child(core)
-		add_child(rune)
+	var shrine_texture := preload("res://assets/sprites/gothic_pack/lore_shrine.png")
+	for lore in lore_spots:
+		var shrine: Sprite2D = make_grounded_prop.call(shrine_texture, lore["pos"])
+		shrine.modulate = Color(1.10, 1.01, 0.91)
+
+	var waystone_texture := preload("res://assets/sprites/gothic_pack/waystone_portal.png")
+	for teleporter in teleporter_spots:
+		var waystone: Sprite2D = make_grounded_prop.call(waystone_texture, teleporter["pos"])
+		waystone.modulate = Color(1.15, 0.95, 1.1) if teleporter_unlocked else Color(0.55, 0.52, 0.62)
+		teleporter["sprite"] = waystone
 
 	const KEYS_DIR := "res://assets/sprites/ui/pixel_keys/Tiles Black/"
 	key_tex_e = load(KEYS_DIR + "pxkb_e.png") if ResourceLoader.exists(KEYS_DIR + "pxkb_e.png") else null
@@ -341,9 +299,9 @@ func _update_interact_prompt() -> void:
 		if player.global_position.distance_to(tp["pos"]) < 56.0:
 			interact_key_icon.texture = key_tex_f if teleporter_unlocked else null
 			interact_key_icon.visible = (teleporter_unlocked and key_tex_f != null)
-			interact_text_label.text = "TELEPORT" if teleporter_unlocked else "RUNE LOCKED (REACH KEEP)"
+			interact_text_label.text = "TELEPORT" if teleporter_unlocked else "WAYSTONE LOCKED (REACH KEEP)"
 			interact_prompt.reset_size()
-			interact_prompt.position = tp["pos"] + Vector2(-interact_prompt.size.x * 0.5, -54)
+			interact_prompt.position = tp["pos"] + Vector2(-interact_prompt.size.x * 0.5, FLOOR_VISUAL_OFFSET - 63.0 - interact_prompt.size.y)
 			interact_prompt.visible = true
 			return
 	interact_prompt.visible = false
@@ -432,8 +390,6 @@ func _update_lighting_shader() -> void:
 
 	if key_area and is_instance_valid(key_area) and not has_key:
 		cand_lights.append({"d2": key_area.global_position.distance_squared_to(view_center), "pos": key_area.global_position, "r2": 100.0, "w": 0.92, "col": Vector4(1.0, 0.86, 0.35, 0.34)})
-	if moving_block and is_instance_valid(moving_block):
-		cand_lights.append({"d2": moving_block.global_position.distance_squared_to(view_center), "pos": moving_block.global_position, "r2": 105.0, "w": 0.84, "col": Vector4(0.76, 0.44, 1.0, 0.32)})
 	if gate1_body and is_instance_valid(gate1_body) and not gate1_opened:
 		cand_lights.append({"d2": gate1_body.global_position.distance_squared_to(view_center), "pos": gate1_body.global_position, "r2": 95.0, "w": 0.74, "col": Vector4(0.35, 0.95, 0.88, 0.28)})
 	if gate2_body and is_instance_valid(gate2_body) and not gate2_opened:
@@ -444,7 +400,7 @@ func _update_lighting_shader() -> void:
 		cand_lights.append({"d2": main_boss.global_position.distance_squared_to(view_center), "pos": main_boss.global_position, "r2": 155.0, "w": 0.88, "col": Vector4(1.0, 0.35, 0.45, 0.36)})
 	for tp in teleporter_spots:
 		var t_pos: Vector2 = tp["pos"] + Vector2(0.0, -16.0)
-		cand_lights.append({"d2": t_pos.distance_squared_to(view_center), "pos": t_pos, "r2": 88.0, "w": 0.82 if teleporter_unlocked else 0.46, "col": Vector4(0.30, 0.92, 1.0, 0.32)})
+		cand_lights.append({"d2": t_pos.distance_squared_to(view_center), "pos": t_pos, "r2": 64.0, "w": 0.45 if teleporter_unlocked else 0.0, "col": Vector4(0.78, 0.34, 0.65, 0.22)})
 	for lr in lore_spots:
 		var l_pos: Vector2 = lr["pos"] + Vector2(0.0, -24.0)
 		cand_lights.append({"d2": l_pos.distance_squared_to(view_center), "pos": l_pos, "r2": 76.0, "w": 0.68, "col": Vector4(1.0, 0.80, 0.36, 0.28)})
@@ -508,7 +464,7 @@ func _check_zone_triggers() -> void:
 	if not gate1_opened and gate1_body and is_instance_valid(gate1_body):
 		if player.global_position.distance_to(gate1_body.global_position) < 92.0:
 			if has_key:
-				_open_gate(gate1_body, "GATE 1 UNLOCKED! ENTER THE EAST KEEP SANCTUM")
+				_open_gate(gate1_body, "SANCTUM GATE UNLOCKED! ENTER THE EAST KEEP")
 				gate1_opened = true
 				_update_objective("DEFEAT THE RUSTED COLOSSUS IN EAST KEEP TO UNLOCK GATE 2")
 			else:
@@ -517,7 +473,10 @@ func _check_zone_triggers() -> void:
 	if px > 2320.0 and py < 450.0 and current_checkpoint.x < 2200.0:
 		current_checkpoint = Vector2(2384, 424)
 		teleporter_unlocked = true
-		_flash_status("CHECKPOINT & TELEPORTER RUNES ACTIVATED!  |  ABYSSAL DEMON AHEAD")
+		for teleporter in teleporter_spots:
+			var waystone: Sprite2D = teleporter["sprite"]
+			waystone.modulate = Color(1.15, 0.95, 1.1)
+		_flash_status("CHECKPOINT & TELEPORTER RUNES ACTIVATED!  |  THE RUSTED COLOSSUS AHEAD")
 
 	_update_interact_prompt()
 
@@ -534,7 +493,7 @@ func _check_zone_triggers() -> void:
 
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		if player.global_position.distance_to(gate2_body.global_position) < 92.0:
-			_flash_status("SEALED BY SKULL GATE — DEFEAT THE ABYSSAL DEMON!")
+			_flash_status("SEALED BY SKULL GATE — DEFEAT THE RUSTED COLOSSUS!")
 
 	if not boss_fight_started and not boss_defeated and px > 3160.0 and py > 760.0:
 		boss_fight_started = true
@@ -551,7 +510,7 @@ func _check_zone_triggers() -> void:
 				boss_hp_bar.max_value = main_boss.get("max_health")
 				boss_hp_bar.value = main_boss.get("current_health")
 				boss_vbox.visible = true
-			_update_objective("DEFEAT THE DREAD NIGHTMARE!")
+			_update_objective("DEFEAT THE UNDEAD EXECUTIONER!")
 			_flash_status("BOSS FIGHT STARTED! USE BALCONIES & DASH TO DODGE!")
 		)
 
@@ -595,7 +554,7 @@ func _on_key_body_entered(body: Node) -> void:
 	has_key = true
 	_play_sfx("key_pickup", -3.0)
 	_flash_status("ROYAL KEY COLLECTED! HEAD RIGHT ACROSS THE SKY BRIDGES")
-	_update_objective("CROSS THE SKY BRIDGES & UNLOCK PYRAMID GATE 1")
+	_update_objective("CROSS THE SKY BRIDGES & UNLOCK SANCTUM GATE")
 	if key_area:
 		var tw := create_tween()
 		tw.tween_property(key_area, "scale", Vector2(1.5, 1.5), 0.18)
@@ -615,8 +574,8 @@ func _on_chest_body_entered(body: Node) -> void:
 		if body.has_signal("health_changed"):
 			body.health_changed.emit(new_hp, float(body.MAX_HEALTH))
 	if "bonus_attack_damage" in body:
-		body.bonus_attack_damage = 10.0
-	_flash_status("SCROLL OF BRUTALITY! +1 HEART & +10 SWORD DAMAGE (45 DMG)")
+		body.bonus_attack_damage = 6.0
+	_flash_status("SCROLL OF BRUTALITY! +1 HEART & +6 SWORD DAMAGE (28 DMG)")
 
 func _on_spike_body_entered(body: Node) -> void:
 	if spike_cooldown > 0.0 or not body or not body.is_in_group("player"):
@@ -633,7 +592,7 @@ func _on_mini_boss_defeated(_node: Node) -> void:
 	mini_boss_defeated = true
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		gate2_opened = true
-		_open_gate(gate2_body, "ABYSSAL DEMON SLAIN! COLOSSEUM GATE OPEN!")
+		_open_gate(gate2_body, "THE RUSTED COLOSSUS SLAIN! COLOSSEUM GATE OPEN!")
 	_update_objective("DESCEND THE GRAND STAIRS INTO THE BOSS COLOSSEUM")
 
 func _on_main_boss_defeated(_node: Node) -> void:
@@ -648,15 +607,23 @@ func _on_main_boss_defeated(_node: Node) -> void:
 		{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Impossible... my scythe shattered by a lone shadow..."},
 		{"speaker": "THE UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "The Cathedral yields to you, Nabab. Claim your dawn."}
 	], func():
-		_update_objective("VICTORY! ACT 1 CATHEDRAL CLEARED  (PRESS [R] TO REPLAY | [ESC] MAIN MENU)")
+		_update_objective("VICTORY! ACT I: CATHEDRAL OF RUST CLEARED  (PRESS [R] TO REPLAY | [ESC] MAIN MENU)")
 		_flash_status("VICTORY! YOU CONQUERED THE UNDEAD EXECUTIONER!")
 	)
 
 func _on_player_died() -> void:
-	_flash_status("NABAB FELL... RESPAWNING LEVEL IN 2 SECONDS")
+	_flash_status("NABAB FELL... RETURNING TO THE CHECKPOINT")
 	await get_tree().create_timer(2.0).timeout
-	if is_inside_tree():
-		get_tree().reload_current_scene()
+	if not is_inside_tree() or not is_instance_valid(player):
+		return
+
+	if mini_boss_intro_done and not mini_boss_defeated and is_instance_valid(mini_boss):
+		mini_boss.call("reset_encounter")
+	if boss_fight_started and not boss_defeated and is_instance_valid(main_boss):
+		main_boss.call("reset_encounter")
+		if boss_hp_bar:
+			boss_hp_bar.value = main_boss.get("current_health")
+	player.call("respawn_at", current_checkpoint)
 
 func _open_gate(gate: StaticBody2D, msg: String) -> void:
 	_flash_status(msg)
@@ -691,15 +658,6 @@ func _decorate_gameplay_objects() -> void:
 
 	var sp_trench := get_node_or_null("PLACEHOLDERS/Placeholder_Spikes_Trench")
 	_set_repeating_spike_sprite(sp_trench, RV_SPRITES + "spike_up.png", 208.0)
-
-	if moving_block and ResourceLoader.exists(RV_SPRITES + "sp_demonic_block.png"):
-		if not moving_block.get_node_or_null("Sprite2D"):
-			var ms := Sprite2D.new()
-			ms.name = "Sprite2D"
-			ms.texture = load(RV_SPRITES + "sp_demonic_block.png")
-			ms.scale = Vector2(0.8, 0.8)
-			ms.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			moving_block.add_child(ms)
 
 	if key_area and ResourceLoader.exists(RV_SPRITES + "sp_key.png"):
 		if not key_area.get_node_or_null("KeySprite"):

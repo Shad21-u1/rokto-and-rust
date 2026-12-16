@@ -67,11 +67,11 @@ var loading_timer: float = 0.0
 var loading_callback: Callable = Callable()
 var loading_dots_timer: float = 0.0
 var loading_tips: Array = [
-	"TIP: Hold toward a wall and press [SPACE / W] to wall-climb up the Castle Dungeon shafts.",
-	"TIP: Unleash Nabab's Mech Arm Overdrive [T / K] to trigger a ground slam shockwave.",
-	"TIP: Timing your Shadow Phase Dodge [SHIFT / M / C] grants complete invulnerability frames.",
-	"TIP: Seize the Royal Key from the Top-Left Vault to unlock the Pyramid Gate.",
-	"TIP: Slay the Skeleton Guard in the East Keep to drop the Skull Gate into the Overlord's Colosseum."
+	"TIP: Time a steel parry [RMB / E] against a strike or fireball to gain 40 Rokto.",
+	"TIP: Spend 50 Rokto on Blood Mend [Q] to restore 1 HP, or save 100 for Berserk [T / K].",
+	"TIP: A successful parry resets Phantom Dash [SHIFT / C] and staggers melee attackers for a critical hit.",
+	"TIP: Watch the Rusted Colossus wind up, then dodge its fist or deflect the projectile.",
+	"TIP: At half health, the Undead Executioner summons wraiths and attacks faster."
 ]
 
 var pop_font: Font = null
@@ -141,7 +141,7 @@ func _process(delta: float):
 			finish_loading_sequence()
 		return
 
-	# Smooth breathing alpha for main menu logo & selection menu (noticeable fade out & back to normal)
+	# Keep the baked-in button labels readable while the menus pulse.
 	if current_view == "main":
 		var breath := 0.12 + 0.88 * (0.5 + 0.5 * sin(pulse_time * 0.75))
 		var logo_anim = find_child("LogoAnim", true, false)
@@ -149,17 +149,17 @@ func _process(delta: float):
 			logo_anim.modulate.a = breath
 		var sel_anim = find_child("SelectionMenuAnim", true, false)
 		if sel_anim:
-			sel_anim.modulate.a = breath
+			sel_anim.modulate.a = lerpf(0.85, 1.0, breath)
 		if sel_sword_sprite and sel_sword_target != Vector2.ZERO:
 			var hover_bob := sin(pulse_time * 1.1) * 4.0
 			var desired_pos := sel_sword_target + Vector2(hover_bob, 0.0)
 			sel_sword_sprite.position = sel_sword_sprite.position.lerp(desired_pos, minf(1.0, delta * 14.0))
 			sel_sword_sprite.modulate.a = 0.35 + 0.65 * (0.5 + 0.5 * sin(pulse_time * 0.75))
 	elif current_view == "options":
-		var breath := 0.12 + 0.88 * (0.5 + 0.5 * sin(pulse_time * 0.75))
+		var breath := 0.5 + 0.5 * sin(pulse_time * 0.75)
 		var opt_spr = find_child("OptionsMenuSprite", true, false)
 		if opt_spr:
-			opt_spr.modulate.a = breath
+			opt_spr.modulate.a = lerpf(0.90, 1.0, breath)
 		if opt_sword_sprite and opt_sword_target != Vector2.ZERO:
 			var hover_bob := sin(pulse_time * 1.1) * 4.0
 			var desired_pos := opt_sword_target + Vector2(hover_bob, 0.0)
@@ -173,13 +173,19 @@ func _process(delta: float):
 			cycle_moveset_animation()
 
 # ================= UI STYLING HELPERS =================
-func create_stylebox(bg_col: Color, border_col: Color, corner: int = 6, border_w: int = 2) -> StyleBoxFlat:
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = bg_col
-	sb.border_color = border_col
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(corner)
-	return sb
+const GOTHIC_PANEL := preload("res://assets/sprites/ui/gothic_panel_9slice.png")
+const GOTHIC_PATCH_MARGIN := 19.0
+
+func create_stylebox(bg_col: Color, border_col: Color, _corner: int = 6, _border_w: int = 2) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = GOTHIC_PANEL
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		style.set_texture_margin(side, GOTHIC_PATCH_MARGIN)
+		style.set_content_margin(side, 14.0 if side in [SIDE_LEFT, SIDE_RIGHT] else 8.0)
+	var tint := Color(0.93, 0.91, 0.96).lerp(border_col, 0.20)
+	var brightness := lerpf(0.90, 1.18, clampf(bg_col.get_luminance() * 3.0, 0.0, 1.0))
+	style.modulate_color = Color(tint.r * brightness, tint.g * brightness, tint.b * brightness, bg_col.a)
+	return style
 
 func style_metroidvania_button(btn: Button, text: String, font_size: int = 18, is_primary: bool = false):
 	btn.text = text
@@ -648,6 +654,7 @@ func build_main_view():
 
 	main_view_container = Control.new()
 	main_view_container.name = "MainView"
+	main_view_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	main_view_container.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(main_view_container)
 
@@ -803,294 +810,187 @@ func build_char_select_view():
 	char_select_container = Control.new()
 	char_select_container.name = "CharSelectView"
 	char_select_container.set_anchors_preset(PRESET_FULL_RECT)
+	char_select_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	char_select_container.visible = false
 	add_child(char_select_container)
 
-	# Header
-	var header = Label.new()
-	header.text = "VESSEL SELECTION"
+	var scroller := ScrollContainer.new()
+	scroller.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	scroller.offset_left = 24.0
+	scroller.offset_right = -24.0
+	scroller.offset_top = 24.0
+	scroller.offset_bottom = -24.0
+	scroller.follow_focus = true
+	char_select_container.add_child(scroller)
+
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroller.add_child(center)
+
+	var codex := VBoxContainer.new()
+	codex.name = "CombatCodex"
+	codex.custom_minimum_size.x = 960.0
+	codex.add_theme_constant_override("separation", 22)
+	center.add_child(codex)
+
+	var header := Label.new()
+	header.text = "NABAB — COMBAT CODEX"
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if pop_font:
 		header.add_theme_font_override("font", pop_font)
-	header.add_theme_font_size_override("font_size", 42)
-	header.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45, 1.0))
-	header.add_theme_color_override("font_shadow_color", Color(0.6, 0.1, 0.1, 0.9))
-	header.add_theme_constant_override("shadow_offset_x", 3)
-	header.add_theme_constant_override("shadow_offset_y", 3)
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header.set_anchors_preset(PRESET_TOP_WIDE)
-	header.offset_top = 40.0
-	char_select_container.add_child(header)
+	header.add_theme_font_size_override("font_size", 36)
+	header.add_theme_color_override("font_color", Color("ebcb98"))
+	codex.add_child(header)
 
-	var sub_header = Label.new()
-	sub_header.text = "Choose your avatar to challenge the Chrono Spire"
-	sub_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_header.set_anchors_preset(PRESET_TOP_WIDE)
-	sub_header.offset_top = 96.0
-	sub_header.add_theme_font_size_override("font_size", 16)
-	sub_header.add_theme_color_override("font_color", Color(0.8, 0.75, 0.85, 0.8))
-	char_select_container.add_child(sub_header)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	codex.add_child(columns)
 
-	# Horizontal Layout: Left Side (Character Roster & Stage), Right Side (Moveset Box)
-	var main_hbox = HBoxContainer.new()
-	main_hbox.set_anchors_preset(PRESET_CENTER)
-	main_hbox.custom_minimum_size = Vector2(1650, 750)
-	main_hbox.offset_left = -825
-	main_hbox.offset_top = -320
-	main_hbox.offset_right = 825
-	main_hbox.offset_bottom = 430
-	main_hbox.add_theme_constant_override("separation", 35)
-	char_select_container.add_child(main_hbox)
+	var showcase := VBoxContainer.new()
+	showcase.custom_minimum_size.x = 360.0
+	showcase.add_theme_constant_override("separation", 16)
+	columns.add_child(showcase)
 
-	# ---------------- LEFT PANEL: Character Stage & Roster ----------------
-	var left_panel = PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(780, 720)
-	left_panel.add_theme_stylebox_override("panel", create_stylebox(Color(0.06, 0.04, 0.10, 0.95), Color(0.7, 0.52, 0.25, 0.85), 10, 2))
-	main_hbox.add_child(left_panel)
+	var stage := PanelContainer.new()
+	stage.name = "ShowcaseStage"
+	stage.add_theme_stylebox_override("panel", create_stylebox(Color(0.09, 0.06, 0.11), Color("a58361")))
+	showcase.add_child(stage)
 
-	var left_vbox = VBoxContainer.new()
-	left_vbox.add_theme_constant_override("separation", 14)
-	left_panel.add_child(left_vbox)
+	var stage_layout := VBoxContainer.new()
+	stage_layout.add_theme_constant_override("separation", 4)
+	stage.add_child(stage_layout)
 
-	# Character Tab Bar
-	var tab_hbox = HBoxContainer.new()
-	tab_hbox.custom_minimum_size = Vector2(0, 54)
-	tab_hbox.add_theme_constant_override("separation", 10)
-	left_vbox.add_child(tab_hbox)
+	var stage_space := Control.new()
+	stage_space.custom_minimum_size.y = 294.0
+	stage_space.clip_contents = true
+	stage_layout.add_child(stage_space)
 
-	var nobab_tab = Button.new()
-	nobab_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	style_metroidvania_button(nobab_tab, "✦ NOBAB AKA N' ✦\n[ PLAYABLE ]", 14, true)
-	nobab_tab.pressed.connect(func():
-		show_character_status("NOBAB AKA N'", "Betrayed. Murdered. Reincarnated into Hell.\nFights his way back with a Void Blade and Mech Arm.")
-	)
-	tab_hbox.add_child(nobab_tab)
-
-	var kallista_tab = Button.new()
-	kallista_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	style_metroidvania_button(kallista_tab, "🔒 ? UNKNOWN\n[ COMING SOON ]", 13, false)
-	kallista_tab.modulate = Color(0.7, 0.7, 0.7, 0.8)
-	kallista_tab.pressed.connect(func():
-		show_character_status("?  UNKNOWN", "COMING SOON")
-	)
-	tab_hbox.add_child(kallista_tab)
-
-	var sylvas_tab = Button.new()
-	sylvas_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	style_metroidvania_button(sylvas_tab, "🔒 ? UNKNOWN\n[ COMING SOON ]", 13, false)
-	sylvas_tab.modulate = Color(0.7, 0.7, 0.7, 0.8)
-	sylvas_tab.pressed.connect(func():
-		show_character_status("?  UNKNOWN", "COMING SOON")
-	)
-	tab_hbox.add_child(sylvas_tab)
-
-	# Stage Area for Character Display (Runic Circle & Idle Animation)
-	var stage_box = Control.new()
-	stage_box.custom_minimum_size = Vector2(760, 390)
-	stage_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_vbox.add_child(stage_box)
-
-	# Decorative stage background
-	var stage_bg = ColorRect.new()
-	stage_bg.set_anchors_preset(PRESET_FULL_RECT)
-	stage_bg.color = Color(0.02, 0.015, 0.04, 0.9)
-	stage_box.add_child(stage_bg)
-
-	# Altar Pedestal drawing
-	var pedestal = ColorRect.new()
-	pedestal.custom_minimum_size = Vector2(320, 24)
-	pedestal.set_anchors_preset(PRESET_CENTER)
-	pedestal.offset_left = -160
-	pedestal.offset_top = 110
-	pedestal.offset_right = 160
-	pedestal.offset_bottom = 134
-	pedestal.color = Color(0.18, 0.12, 0.28, 0.95)
-	stage_box.add_child(pedestal)
-
-	var ped_glow = ColorRect.new()
-	ped_glow.custom_minimum_size = Vector2(340, 4)
-	ped_glow.set_anchors_preset(PRESET_CENTER)
-	ped_glow.offset_left = -170
-	ped_glow.offset_top = 108
-	ped_glow.offset_right = 170
-	ped_glow.offset_bottom = 112
-	ped_glow.color = Color(1.0, 0.8, 0.35, 0.9)
-	stage_box.add_child(ped_glow)
-
-	# Nobab Idle AnimatedSprite2D!
-	nobab_idle_sprite = AnimatedSprite2D.new()
-	nobab_idle_sprite.name = "NobabIdleSprite"
-	nobab_idle_sprite.position = Vector2(380, 245)
-	nobab_idle_sprite.scale = Vector2(4.2, 4.2)
-	nobab_idle_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	stage_box.add_child(nobab_idle_sprite)
-
-	var frames = get_nobab_sprite_frames()
-	if frames:
-		nobab_idle_sprite.sprite_frames = frames
-		if frames.has_animation("idle"):
-			nobab_idle_sprite.play("idle")
-
-	# Character Info Card
-	var info_box = VBoxContainer.new()
-	info_box.add_theme_constant_override("separation", 6)
-	left_vbox.add_child(info_box)
-
-	var char_name = Label.new()
-	char_name.name = "SelectedCharName"
-	char_name.text = "NOBAB AKA N'"
-	if pop_font:
-		char_name.add_theme_font_override("font", pop_font)
-	char_name.add_theme_font_size_override("font_size", 21)
-	char_name.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45, 1.0))
-	char_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info_box.add_child(char_name)
-
-	var char_lore = Label.new()
-	char_lore.name = "SelectedCharLore"
-	char_lore.text = "Betrayed. Murdered. Reincarnated into Hell.\nFights his way back with a Void Blade and Mech Arm."
-	char_lore.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	char_lore.add_theme_font_size_override("font_size", 14)
-	char_lore.add_theme_color_override("font_color", Color(0.85, 0.8, 0.9, 0.9))
-	info_box.add_child(char_lore)
-
-	var pad_bottom = Control.new()
-	pad_bottom.custom_minimum_size = Vector2(0, 6)
-	left_vbox.add_child(pad_bottom)
-
-	# ---------------- RIGHT PANEL: Moveset Box with Little Animation! ----------------
-	var right_panel = PanelContainer.new()
-	right_panel.custom_minimum_size = Vector2(810, 720)
-	right_panel.add_theme_stylebox_override("panel", create_stylebox(Color(0.06, 0.04, 0.10, 0.95), Color(0.85, 0.28, 0.35, 0.85), 10, 2))
-	main_hbox.add_child(right_panel)
-
-	var right_vbox = VBoxContainer.new()
-	right_vbox.add_theme_constant_override("separation", 10)
-	right_panel.add_child(right_vbox)
-
-	# Moveset Box Title
-	var moveset_title = Label.new()
-	moveset_title.text = "⚔  NOBAB'S COMBAT ARSENAL  ⚔"
-	if pop_font:
-		moveset_title.add_theme_font_override("font", pop_font)
-	moveset_title.add_theme_font_size_override("font_size", 22)
-	moveset_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45, 1.0))
-	moveset_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	right_vbox.add_child(moveset_title)
-
-	# Mini Animation Preview Box (Little Animation!)
-	var anim_box = PanelContainer.new()
-	anim_box.custom_minimum_size = Vector2(780, 200)
-	anim_box.add_theme_stylebox_override("panel", create_stylebox(Color(0.03, 0.02, 0.06, 0.98), Color(0.65, 0.45, 0.9, 0.7), 8, 2))
-	right_vbox.add_child(anim_box)
-
-	var anim_inner = Control.new()
-	anim_inner.set_anchors_preset(PRESET_FULL_RECT)
-	anim_box.add_child(anim_inner)
-
-	# Preview animated sprite
 	moveset_preview_sprite = AnimatedSprite2D.new()
 	moveset_preview_sprite.name = "MovesetPreviewSprite"
-	moveset_preview_sprite.position = Vector2(390, 100)
-	moveset_preview_sprite.scale = Vector2(3.8, 3.8)
 	moveset_preview_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	anim_inner.add_child(moveset_preview_sprite)
-
+	stage_space.add_child(moveset_preview_sprite)
+	var frames: SpriteFrames = get_nobab_sprite_frames()
 	if frames:
 		moveset_preview_sprite.sprite_frames = frames
-		moveset_preview_sprite.play("sword")
+		if frames.has_animation(&"idle"):
+			moveset_preview_sprite.play(&"idle")
+		var largest_frame := Vector2.ONE
+		for animation in frames.get_animation_names():
+			for frame_index in range(frames.get_frame_count(animation)):
+				var texture := frames.get_frame_texture(animation, frame_index)
+				if texture:
+					largest_frame = largest_frame.max(texture.get_size())
+		var fit_preview := func():
+			var available := stage_space.size - Vector2(36, 28)
+			var factor := maxf(1.0, floorf(minf(available.x / largest_frame.x, available.y / largest_frame.y)))
+			moveset_preview_sprite.position = (stage_space.size * 0.5).round()
+			moveset_preview_sprite.scale = Vector2(factor, factor)
+		stage_space.resized.connect(fit_preview)
+		fit_preview.call_deferred()
 
-	# Status Label below preview
 	moveset_status_label = Label.new()
-	moveset_status_label.text = MOVESET_NAMES[0]
+	moveset_status_label.text = "IDLE"
+	moveset_anim_index = -1
 	moveset_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	moveset_status_label.set_anchors_preset(PRESET_BOTTOM_WIDE)
-	moveset_status_label.offset_top = -32.0
-	moveset_status_label.add_theme_font_size_override("font_size", 14)
-	moveset_status_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.75, 1.0))
-	anim_inner.add_child(moveset_status_label)
+	moveset_status_label.add_theme_font_size_override("font_size", 13)
+	moveset_status_label.add_theme_color_override("font_color", Color("bba6be"))
+	stage_layout.add_child(moveset_status_label)
 
-	# Detailed Moveset Descriptions
-	var moves_vbox = VBoxContainer.new()
-	moves_vbox.add_theme_constant_override("separation", 10)
-	right_vbox.add_child(moves_vbox)
+	var lore := Label.new()
+	lore.text = "Betrayed in blood.\nForged in rust."
+	lore.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lore.add_theme_font_size_override("font_size", 19)
+	lore.add_theme_color_override("font_color", Color("dfc9bc"))
+	showcase.add_child(lore)
 
-	moves_vbox.add_child(create_move_card("VOID BLADE SLICE", "[ LMB / J ]", "Quick sword strike. 35 DMG.", Color(1.0, 0.4, 0.4, 1.0)))
-	moves_vbox.add_child(create_move_card("SHIELD PARRY", "[ RMB / E ]", "Raises shield to block and parry incoming attacks.", Color(0.9, 0.7, 0.3, 1.0)))
-	moves_vbox.add_child(create_move_card("ACROBATIC JUMP", "[ SPACE ]", "Airborne jump with full air maneuvering.", Color(0.3, 0.85, 1.0, 1.0)))
-	moves_vbox.add_child(create_move_card("SHADOW PHASE DASH", "[ SHIFT / M / C ]", "Invulnerable dash through enemy attacks.", Color(0.85, 0.55, 1.0, 1.0)))
-	moves_vbox.add_child(create_move_card("MECH ARM OVERDRIVE", "[ T / K ]", "Ground slam shockwave. 55 DMG AOE.", Color(0.3, 0.9, 1.0, 1.0)))
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	showcase.add_child(actions)
 
-	# Bottom Action Buttons
-	var action_hbox = HBoxContainer.new()
-	action_hbox.add_theme_constant_override("separation", 16)
-	right_vbox.add_child(action_hbox)
+	var play_act := Button.new()
+	play_act.name = "PlayActButton"
+	play_act.custom_minimum_size.y = 48.0
+	play_act.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	style_metroidvania_button(play_act, "PLAY ACT I", 16, true)
+	play_act.pressed.connect(func(): start_loading_sequence())
+	actions.add_child(play_act)
 
-	var embark_btn = Button.new()
-	embark_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	embark_btn.custom_minimum_size = Vector2(0, 52)
-	style_metroidvania_button(embark_btn, "EMBARK AS NOBAB  •  PLAY", 18, true)
-	embark_btn.pressed.connect(func():
-		start_loading_sequence()
-	)
-	action_hbox.add_child(embark_btn)
+	var back := Button.new()
+	back.name = "BackButton"
+	back.custom_minimum_size = Vector2(104.0, 48.0)
+	style_metroidvania_button(back, "BACK", 15)
+	back.pressed.connect(func(): switch_view("main"))
+	actions.add_child(back)
 
-	var back_btn = Button.new()
-	back_btn.custom_minimum_size = Vector2(220, 52)
-	style_metroidvania_button(back_btn, "BACK TO MENU", 17, false)
-	back_btn.pressed.connect(func():
-		switch_view("main")
-	)
-	action_hbox.add_child(back_btn)
+	var moves := VBoxContainer.new()
+	moves.name = "AbilityCards"
+	moves.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	moves.add_theme_constant_override("separation", 10)
+	columns.add_child(moves)
+	moves.add_child(create_move_card("VOID BLADE", "[LMB / J]", "Strike enemies to build Rokto.", Color("e9bb87")))
+	moves.add_child(create_move_card("STEEL PARRY", "[RMB / E]", "Deflect attack flashes and fireballs for +40 Rokto, a stagger, and a 1.75× critical hit.", Color("f3d399")))
+	moves.add_child(create_move_card("PHANTOM DASH", "[SHIFT / C]", "Blink through danger. A successful parry instantly resets the cooldown.", Color("c6b4df")))
+	moves.add_child(create_move_card("BLOOD MEND", "[Q]", "Spend 50 Rokto to restore 1 HP.", Color("d8a6a7")))
+	moves.add_child(create_move_card("BERSERK MODE", "[T / K]", "Spend 100 Rokto for 1.5× damage and zero dash cooldown. Each kill adds 1.5 seconds.", Color("f1a0a5")))
 
 func create_move_card(move_title: String, keys: String, desc: String, accent_col: Color) -> PanelContainer:
-	var card = PanelContainer.new()
-	card.custom_minimum_size = Vector2(0, 68)
-	card.add_theme_stylebox_override("panel", create_stylebox(Color(0.10, 0.07, 0.16, 0.85), accent_col.darkened(0.4), 6, 1))
+	var card := PanelContainer.new()
+	card.custom_minimum_size.y = 84.0
+	var style := create_stylebox(Color(0.09, 0.06, 0.13), accent_col)
+	style.modulate_color *= Color(0.82, 0.79, 0.86)
+	style.content_margin_left = 20.0
+	style.content_margin_right = 20.0
+	card.add_theme_stylebox_override("panel", style)
 
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 6)
-	margin.add_theme_constant_override("margin_bottom", 6)
-	card.add_child(margin)
+	var text_layout := VBoxContainer.new()
+	text_layout.alignment = BoxContainer.ALIGNMENT_CENTER
+	text_layout.add_theme_constant_override("separation", 4)
+	card.add_child(text_layout)
 
-	var vb = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
-	margin.add_child(vb)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 12)
+	text_layout.add_child(title_row)
 
-	var title_hb = HBoxContainer.new()
-	vb.add_child(title_hb)
+	var title := Label.new()
+	title.text = move_title
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", accent_col)
+	title_row.add_child(title)
 
-	var t_lbl = Label.new()
-	t_lbl.text = move_title
-	t_lbl.add_theme_font_size_override("font_size", 15)
-	t_lbl.add_theme_color_override("font_color", accent_col)
-	title_hb.add_child(t_lbl)
+	var controls := Label.new()
+	controls.text = keys
+	controls.add_theme_font_size_override("font_size", 14)
+	controls.add_theme_color_override("font_color", Color("dfcbb0"))
+	title_row.add_child(controls)
 
-	var k_lbl = Label.new()
-	k_lbl.text = "   " + keys
-	k_lbl.add_theme_font_size_override("font_size", 13)
-	k_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6, 1.0))
-	title_hb.add_child(k_lbl)
-
-	var d_lbl = Label.new()
-	d_lbl.text = desc
-	d_lbl.add_theme_font_size_override("font_size", 13)
-	d_lbl.add_theme_color_override("font_color", Color(0.85, 0.82, 0.88, 0.85))
-	vb.add_child(d_lbl)
-
+	var description := Label.new()
+	description.text = desc
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_font_size_override("font_size", 15)
+	description.add_theme_color_override("font_color", Color("d7cddc"))
+	text_layout.add_child(description)
 	return card
 
 func cycle_moveset_animation():
 	if not moveset_preview_sprite or not moveset_preview_sprite.sprite_frames:
 		return
-	moveset_anim_index = (moveset_anim_index + 1) % MOVESET_CYCLE.size()
-	var anim = MOVESET_CYCLE[moveset_anim_index]
-	if moveset_preview_sprite.sprite_frames.has_animation(anim):
-		moveset_preview_sprite.stop()
-		moveset_preview_sprite.play(anim)
-	if moveset_status_label:
-		moveset_status_label.text = MOVESET_NAMES[moveset_anim_index]
+	var animations: Array[StringName] = [&"sword", &"parry", &"dodge", &"heal", &"berserk_activate"]
+	var names := ["VOID BLADE", "STEEL PARRY", "PHANTOM DASH", "BLOOD MEND", "BERSERK MODE"]
+	var frames := moveset_preview_sprite.sprite_frames
+	for i in range(animations.size()):
+		moveset_anim_index = (moveset_anim_index + 1) % animations.size()
+		var animation := animations[moveset_anim_index]
+		if animation == &"berserk_activate" and not frames.has_animation(animation):
+			animation = &"mech arm 1"
+		if frames.has_animation(animation):
+			moveset_preview_sprite.stop()
+			moveset_preview_sprite.play(animation)
+			if moveset_status_label:
+				moveset_status_label.text = names[moveset_anim_index]
+			return
+
 
 func show_character_status(char_name: String, lore_text: String):
 	var name_lbl = find_child("SelectedCharName", true, false)
@@ -1104,6 +1004,7 @@ func show_character_status(char_name: String, lore_text: String):
 func build_options_view():
 	options_container = Control.new()
 	options_container.name = "OptionsView"
+	options_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	options_container.set_anchors_preset(PRESET_FULL_RECT)
 	options_container.visible = false
 	add_child(options_container)
@@ -1194,18 +1095,24 @@ func build_options_view():
 			opt_sword_sprite.position = opt_sword_target
 			opt_holder.add_child(opt_sword_sprite)
 
-	# Minimal live state readout below the sprite
+	var state_panel := PanelContainer.new()
+	state_panel.position = Vector2(-60.0, 488.0)
+	state_panel.size = Vector2(600.0, 44.0)
+	state_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	state_panel.add_theme_stylebox_override("panel", create_stylebox(Color(0.07, 0.05, 0.10), Color(0.62, 0.48, 0.35)))
+	opt_holder.add_child(state_panel)
+
 	opt_status_label = Label.new()
 	opt_status_label.name = "OptionsStatusLabel"
-	opt_status_label.position = Vector2(-60.0, 488.0)
-	opt_status_label.size = Vector2(600.0, 32.0)
+	opt_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	opt_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if pop_font:
 		opt_status_label.add_theme_font_override("font", pop_font)
 	opt_status_label.add_theme_font_size_override("font_size", 15)
-	opt_status_label.add_theme_color_override("font_color", Color(0.82, 0.78, 0.90, 0.92))
+	opt_status_label.add_theme_color_override("font_color", Color(0.95, 0.91, 1.0))
 	opt_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	opt_status_label.text = "FULLSCREEN: OFF   |   SOUND: ON   |   GRAPHICS: MAX"
-	opt_holder.add_child(opt_status_label)
+	state_panel.add_child(opt_status_label)
 
 # ================= VIEW SWITCHER =================
 func switch_view(view_name: String):
@@ -1256,7 +1163,7 @@ func _refresh_options_status():
 	if opt_status_label:
 		opt_status_label.text = "FULLSCREEN: %s   |   SOUND: %s   |   GRAPHICS: %s" % [fs_txt, snd_txt, gfx_txt]
 
-	var active_box := create_stylebox(Color(0.02, 0.01, 0.05, 0.22), Color(0.04, 0.02, 0.08, 0.95), 0, 3)
+	var active_box := create_stylebox(Color(0.02, 0.01, 0.05, 0.05), Color(0.80, 0.63, 0.36, 0.90), 0, 3)
 	var inactive_box := StyleBoxEmpty.new()
 	if opt_max_btn:
 		opt_max_btn.add_theme_stylebox_override("normal", active_box if sm.graphics_quality != "low" else inactive_box)
@@ -1272,11 +1179,11 @@ func update_options_ui():
 
 func update_graphics_buttons_ui(quality: String):
 	if low_btn:
-		low_btn.modulate = Color(1.4, 1.4, 0.4, 1.0) if quality == "low" else Color(0.7, 0.7, 0.7, 0.85)
+		low_btn.modulate = Color(1.4, 1.4, 0.4, 1.0) if quality == "low" else Color(1.0, 1.0, 1.0)
 	if normal_btn:
-		normal_btn.modulate = Color(1.4, 1.4, 0.4, 1.0) if quality == "normal" else Color(0.7, 0.7, 0.7, 0.85)
+		normal_btn.modulate = Color(1.4, 1.4, 0.4, 1.0) if quality == "normal" else Color(1.0, 1.0, 1.0)
 	if high_btn:
-		high_btn.modulate = Color(1.4, 1.4, 0.4, 1.0) if quality == "high" else Color(0.7, 0.7, 0.7, 0.85)
+		high_btn.modulate = Color(1.4, 1.4, 0.4, 1.0) if quality == "high" else Color(1.0, 1.0, 1.0)
 
 	if flame_particles:
 		if quality == "high":

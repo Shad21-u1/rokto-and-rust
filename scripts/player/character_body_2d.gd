@@ -10,7 +10,7 @@ const CHARACTER_NAME = "Nabab AKA N'"
 
 # Combat stats
 const MAX_HEALTH: float = 5.0
-const ATTACK_DAMAGE: float = 35.0
+const ATTACK_DAMAGE: float = 22.0
 const ATTACK_RANGE: float = 46.0
 const MECH_ARM_DAMAGE: float = 55.0
 const MECH_ARM_RADIUS: float = 96.0
@@ -73,10 +73,15 @@ var attack_timer: float = 0.0
 const MAX_ROKTO := 100.0
 var rokto: float = 0.0
 var dash_cooldown: float = 0.0
-var is_berserk: bool = false
+var is_berserk: bool = false:
+	set(value):
+		is_berserk = value
+		if purple_glow_sprite:
+			purple_glow_sprite.visible = value
+		if _outline_material:
+			_outline_material.set_shader_parameter("outline_color", BERSERK_OUTLINE if value else NORMAL_OUTLINE)
 var berserk_timer: float = 0.0
 var lore_in_range: Callable
-var _aura_color := Color.WHITE
 var _hitstop_timer: SceneTreeTimer
 var _burst_pending := false
 
@@ -103,15 +108,18 @@ var wall_dust_particles: CPUParticles2D = null
 var deflect_particles: CPUParticles2D = null
 var purple_glow_sprite: Sprite2D = null
 
-var deflect_ring_active: bool = false
-var deflect_ring_radius: float = 10.0
-var deflect_ring_alpha: float = 0.0
-var deflect_ring_center: Vector2 = Vector2.ZERO
+const DEFLECT_SPARK_DURATION := 0.15
+var _deflect_spark_time := 0.0
+var _deflect_spark_position := Vector2.ZERO
 
 var camera_shake_strength: float = 0.0
 var camera_shake_timer: float = 0.0
 var camera_shake_duration: float = 0.0
 var _shake_cam: Camera2D = null
+const NORMAL_OUTLINE := Color(0.36, 0.06, 0.11, 0.52)
+const BERSERK_OUTLINE := Color(1.65, 0.12, 0.28, 0.95)
+var _outline_material: ShaderMaterial
+var _base_sprite_scale: Vector2
 var _scale_tween: Tween = null
 var _flash_tween: Tween = null
 
@@ -124,15 +132,17 @@ func _ready():
 	_setup_particles()
 
 	if animated_sprite:
+		_base_sprite_scale = animated_sprite.scale
 		if not animated_sprite.animation_finished.is_connected(_on_animation_finished):
 			animated_sprite.animation_finished.connect(_on_animation_finished)
 		if not animated_sprite.frame_changed.is_connected(_on_frame_changed):
 			animated_sprite.frame_changed.connect(_on_frame_changed)
 		var outline_shader := load("res://scripts/player/player_outline.gdshader") as Shader
 		if outline_shader:
-			var mat := ShaderMaterial.new()
-			mat.shader = outline_shader
-			animated_sprite.material = mat
+			_outline_material = ShaderMaterial.new()
+			_outline_material.shader = outline_shader
+			_outline_material.set_shader_parameter("outline_color", BERSERK_OUTLINE if is_berserk else NORMAL_OUTLINE)
+			animated_sprite.material = _outline_material
 
 	visible = true
 	change_state(State.IDLE)
@@ -205,9 +215,9 @@ func _setup_purple_glow():
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
 	grad.colors = PackedColorArray([
-		Color(0.75, 0.45, 1.0, 0.16),
-		Color(0.65, 0.35, 0.95, 0.06),
-		Color(0.55, 0.25, 0.90, 0.0)
+		Color(1.0, 0.10, 0.23, 0.28),
+		Color(0.75, 0.04, 0.14, 0.10),
+		Color(0.60, 0.02, 0.09, 0.0)
 	])
 	var tex := GradientTexture2D.new()
 	tex.gradient = grad
@@ -221,7 +231,8 @@ func _setup_purple_glow():
 	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 
 	purple_glow_sprite = Sprite2D.new()
-	purple_glow_sprite.name = "PurpleGlowAura"
+	purple_glow_sprite.name = "BerserkAura"
+	purple_glow_sprite.visible = is_berserk
 	purple_glow_sprite.texture = tex
 	purple_glow_sprite.material = mat
 	purple_glow_sprite.position = Vector2(0.0, -19.0)
@@ -232,11 +243,14 @@ func _physics_process(delta: float):
 	_update_timers(delta)
 	_update_camera_shake(delta)
 	_update_sprite_wall_alignment(delta)
-	if purple_glow_sprite:
+	if purple_glow_sprite and is_berserk:
 		var glow_pulse := 0.92 + 0.08 * sin(Time.get_ticks_msec() * 0.003)
 		purple_glow_sprite.scale = Vector2(glow_pulse, glow_pulse)
 
-	if shockwave_active or deflect_ring_active or current_state == State.PARRY:
+	if _deflect_spark_time > 0.0:
+		_deflect_spark_time = maxf(0.0, _deflect_spark_time - delta)
+		queue_redraw()
+	if shockwave_active:
 		queue_redraw()
 
 	if is_dead or current_state == State.DEAD:
@@ -417,8 +431,6 @@ func _update_timers(delta: float):
 		berserk_timer = maxf(0.0, berserk_timer - delta)
 		if berserk_timer == 0.0:
 			is_berserk = false
-			if purple_glow_sprite:
-				purple_glow_sprite.self_modulate = _aura_color
 			match current_state:
 				State.IDLE: play_anim("idle")
 				State.WALK: play_anim("walk")
@@ -662,7 +674,7 @@ func attack():
 	is_attacking = true
 	attack_timer = 0.50
 	current_attack_damaged.clear()
-	_play_sfx("sword_swing", -5.0, randf_range(0.94, 1.06))
+	_play_sfx("sword_swing", -5.0)
 	_pulse_sprite_scale(Vector2(1.06, 0.96), 0.18)
 	if animated_sprite:
 		animated_sprite.stop()
@@ -670,6 +682,7 @@ func attack():
 
 func parry():
 	change_state(State.PARRY)
+	_play_sfx("parry_stance", -16.0)
 	attack_timer = 0.68
 	is_invulnerable = true
 	invulnerable_timer = 0.68
@@ -724,7 +737,7 @@ func blood_mend() -> void:
 	change_state(State.HEAL)
 	current_health = minf(MAX_HEALTH, current_health + 1.0)
 	health_changed.emit(current_health, MAX_HEALTH)
-	_play_sfx("key_pickup", -5.0, 1.3)
+	_play_sfx("heal", -6.0)
 
 func on_enemy_killed() -> void:
 	if is_berserk:
@@ -737,11 +750,9 @@ func use_mech_arm():
 	is_berserk = true
 	berserk_timer = 7.0
 	dash_cooldown = 0.0
-	if purple_glow_sprite:
-		_aura_color = purple_glow_sprite.self_modulate
-		purple_glow_sprite.self_modulate = Color(3.0, 0.08, 0.22)
 	_burst_pending = true
 	change_state(State.MECH_ARM)
+	_play_sfx("berserk_activate", -2.0)
 	is_taunting = true
 	attack_timer = 1.15
 	_pulse_sprite_scale(Vector2(0.95, 1.06), 0.20)
@@ -767,7 +778,7 @@ func change_state(new_state: State):
 			animated_sprite.play("jump")
 		State.WALL_SLIDE:
 			if current_state == State.WALL_SLIDE:
-				_play_sfx("wall_cling", -8.0, randf_range(0.92, 1.08))
+				_play_sfx("cling", -8.0)
 			if absf(last_wall_normal_x) > 0.5:
 				animated_sprite.flip_h = (last_wall_normal_x < 0.0)
 			if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_slide"):
@@ -845,10 +856,11 @@ func check_sword_hit():
 				if not wall_hit.is_empty():
 					continue
 				if b.has_method("take_damage") and ("active" not in b or b.active):
-					b.take_damage((ATTACK_DAMAGE + bonus_attack_damage) * (2.0 if is_berserk else 1.0))
+					var is_critical: bool = "is_staggered" in b and b.is_staggered
+					b.take_damage((ATTACK_DAMAGE + bonus_attack_damage) * (1.5 if is_berserk else 1.0))
 					add_rokto(15.0)
 					current_attack_damaged.append(b)
-					_play_sfx("sword_hit", -3.0, randf_range(0.92, 1.08))
+					_play_sfx("crit_hit" if is_critical else "sword_hit", -3.0)
 					trigger_camera_shake(2.6, 0.09)
 					if deflect_particles:
 						deflect_particles.global_position = b.global_position + Vector2(0.0, -12.0)
@@ -884,21 +896,37 @@ func execute_mech_arm_aoe():
 	tween.finished.connect(func(): shockwave_active = false)
 
 func _trigger_deflect_feedback():
-	_play_sfx("parry", -3.0)
-	trigger_camera_shake(4.5, 0.18)
+	_play_sfx("parry_deflect", 0.0)
+	trigger_camera_shake(6.0, 0.18)
 	_pulse_sprite_scale(Vector2(1.14, 0.90), 0.16)
 	_flash_sprite(Color(2.4, 2.1, 1.2, 1.0), 0.22)
 	if deflect_particles:
 		deflect_particles.global_position = global_position + Vector2(0.0, -18.0)
 		deflect_particles.restart()
-	deflect_ring_active = true
-	deflect_ring_radius = 12.0
-	deflect_ring_alpha = 1.0
-	deflect_ring_center = global_position + Vector2(0.0, -18.0)
-	var tw = create_tween()
-	tw.tween_property(self, "deflect_ring_radius", 56.0, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, "deflect_ring_alpha", 0.0, 0.26)
-	tw.finished.connect(func(): deflect_ring_active = false)
+	var facing := -1.0 if animated_sprite and animated_sprite.flip_h else 1.0
+	_deflect_spark_position = Vector2(23.0 * facing, -20.0)
+	_deflect_spark_time = DEFLECT_SPARK_DURATION
+	queue_redraw()
+
+	var popup := Label.new()
+	popup.text = "PARRY!"
+	popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	popup.add_theme_font_size_override("font_size", 12)
+	popup.add_theme_color_override("font_color", Color("ffe08a"))
+	popup.add_theme_color_override("font_outline_color", Color("251522"))
+	popup.add_theme_constant_override("outline_size", 3)
+	popup.z_index = 20
+	popup.top_level = true
+	add_child(popup)
+	popup.global_position = global_position.round() - Vector2(roundf(popup.get_minimum_size().x * 0.5), 45.0)
+	# Start after the current frame because the parry changes Engine.time_scale mid-frame.
+	await get_tree().process_frame
+	if not is_instance_valid(popup):
+		return
+	var rise := popup.create_tween().set_ignore_time_scale().set_parallel()
+	rise.tween_property(popup, "position:y", -17.0, 0.45).as_relative().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	rise.tween_property(popup, "modulate:a", 0.0, 0.30).set_delay(0.15)
+	rise.finished.connect(popup.queue_free)
 
 func _parry_hitstop() -> void:
 	Engine.time_scale = 0.05
@@ -930,7 +958,7 @@ func take_damage(_amount = 1.0, from_pos = Vector2.ZERO, attacker: Node = null):
 
 	invulnerable_timer = 0.6
 	is_invulnerable = true
-	_play_sfx("player_hurt", -3.0)
+	_play_sfx("hurt", -3.0)
 	current_health = max(0.0, current_health - 1.0)
 	emit_signal("health_changed", current_health, MAX_HEALTH)
 
@@ -954,6 +982,39 @@ func die():
 	current_health = 0.0
 	change_state(State.DEAD)
 	emit_signal("player_died")
+
+func respawn_at(checkpoint: Vector2) -> void:
+	global_position = checkpoint
+	reset_physics_interpolation()
+	velocity = Vector2.ZERO
+	is_dead = false
+	current_health = MAX_HEALTH
+	is_berserk = false
+	berserk_timer = 0.0
+	_burst_pending = false
+	controls_locked = false
+	is_attacking = false
+	is_dodging = false
+	is_taunting = false
+	is_invulnerable = false
+	invulnerable_timer = 0.0
+	dodge_timer = 0.0
+	attack_timer = 0.0
+	dash_cooldown = 0.0
+	coyote_timer = 0.0
+	jump_buffer_timer = 0.0
+	wall_coyote_timer = 0.0
+	wall_jump_lock_timer = 0.0
+	air_jumps_remaining = MAX_AIR_JUMPS
+	current_attack_damaged.clear()
+	if _scale_tween and _scale_tween.is_valid():
+		_scale_tween.kill()
+	if animated_sprite:
+		animated_sprite.scale = _base_sprite_scale
+	modulate = Color.WHITE
+	change_state(State.IDLE)
+	add_rokto(-rokto)
+	health_changed.emit(current_health, MAX_HEALTH)
 
 func lock_controls():
 	controls_locked = true
@@ -1008,9 +1069,9 @@ func _pulse_sprite_scale(target_scale: Vector2, duration: float = 0.16):
 		return
 	if _scale_tween and _scale_tween.is_valid():
 		_scale_tween.kill()
-	animated_sprite.scale = target_scale
+	animated_sprite.scale = _base_sprite_scale * target_scale
 	_scale_tween = create_tween()
-	_scale_tween.tween_property(animated_sprite, "scale", Vector2.ONE, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_scale_tween.tween_property(animated_sprite, "scale", _base_sprite_scale, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _flash_sprite(flash_col: Color, duration: float = 0.2):
 	if not animated_sprite:
@@ -1022,14 +1083,16 @@ func _flash_sprite(flash_col: Color, duration: float = 0.2):
 	_flash_tween.tween_property(animated_sprite, "modulate", Color.WHITE, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _draw():
-	if current_state == State.PARRY:
-		var shield_center := Vector2(0.0, -19.0)
-		draw_arc(shield_center, 22.0, 0.0, TAU, 28, Color(0.45, 0.92, 1.0, 0.55), 2.5)
-		draw_arc(shield_center, 17.0, 0.0, TAU, 24, Color(1.0, 0.90, 0.45, 0.35), 1.5)
-	if deflect_ring_active and deflect_ring_alpha > 0.0:
-		var dc = to_local(deflect_ring_center)
-		draw_arc(dc, deflect_ring_radius, 0.0, TAU, 28, Color(1.0, 0.92, 0.45, deflect_ring_alpha * 0.95), 3.5)
-		draw_arc(dc, deflect_ring_radius * 0.7, 0.0, TAU, 24, Color(0.4, 0.95, 1.0, deflect_ring_alpha * 0.8), 2.0)
+	if _deflect_spark_time > 0.0:
+		var center := _deflect_spark_position
+		var opacity := minf(1.0, _deflect_spark_time / 0.08)
+		draw_colored_polygon(PackedVector2Array([
+			center + Vector2(0, -6), center + Vector2(1, -1),
+			center + Vector2(6, 0), center + Vector2(1, 1),
+			center + Vector2(0, 6), center + Vector2(-1, 1),
+			center + Vector2(-6, 0), center + Vector2(-1, -1),
+		]), Color(1.0, 0.83, 0.43, opacity))
+		draw_rect(Rect2(center - Vector2.ONE, Vector2(2, 2)), Color(1.0, 0.97, 0.86, opacity))
 	if shockwave_active and shockwave_alpha > 0.0:
 		var center_local = to_local(shockwave_center)
 		var col = Color(0.3, 0.9, 1.0, shockwave_alpha * 0.85)

@@ -37,24 +37,21 @@ func _build_ui() -> void:
 	_panel.offset_right = 460
 	_panel.offset_bottom = -42
 
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.012, 0.04, 0.96)
-	sb.border_color = Color(0.86, 0.72, 1.0, 0.96)
-	sb.set_border_width_all(4)
-	sb.set_corner_radius_all(4)
-	_panel.add_theme_stylebox_override("panel", sb)
+	_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var style := StyleBoxTexture.new()
+	style.texture = preload("res://assets/sprites/ui/gothic_panel_9slice.png")
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		style.set_texture_margin(side, 19.0)
+	style.content_margin_left = 26.0
+	style.content_margin_right = 26.0
+	style.content_margin_top = 18.0
+	style.content_margin_bottom = 16.0
+	_panel.add_theme_stylebox_override("panel", style)
 	root.add_child(_panel)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
-	margin.add_child(vbox)
+	_panel.add_child(vbox)
 
 	var font_res: Font = null
 	if ResourceLoader.exists("res://assets/fonts/CinzelDecorative-Bold.ttf"):

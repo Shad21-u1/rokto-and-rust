@@ -2,7 +2,7 @@ extends Area2D
 
 signal defeated(enemy_node)
 
-@export var enemy_name: String = "ABYSSAL DEMON"
+@export var enemy_name: String = "THE RUSTED COLOSSUS"
 @export_enum("skeleton_guard", "boss_overlord", "skeleton", "bat", "slime", "ceiling_slime", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "flying_demon", "nightmare_boss", "undead_executioner", "mecha_golem", "hooded_knight", "wisp") var enemy_type: String = "gothic_skeleton"
 @export var max_health: float = 105.0
 @export var is_main_boss: bool = false
@@ -37,6 +37,13 @@ var hp_bar_bg: ColorRect = null
 
 const RV_DIR := "res://assets/sprites/ruin_valley/"
 const GP_DIR := "res://assets/sprites/gothic_pack/"
+const MELEE_CHASE_LEASH := 260.0
+const MELEE_CHASERS := ["skeleton", "gothic_skeleton", "hell_hound", "burning_ghoul", "hooded_knight"]
+const CLAW_WINDOWS := {
+	"gothic_skeleton": Vector2(0.30, 0.62),
+	"hell_hound": Vector2(0.24, 0.66),
+	"burning_ghoul": Vector2(0.32, 0.68),
+}
 const KRONOVI_DIR := "res://assets/sprites/kronovi/"
 const EXECUTIONER_DIR := KRONOVI_DIR + "undead_executioner/Undead executioner puppet/png/"
 const GOLEM_DIR := KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/"
@@ -44,12 +51,20 @@ const GOLEM_DIR := KRONOVI_DIR + "mecha_golem/Mecha-stone Golem 0.1/"
 func _ready() -> void:
 	origin_pos = position
 	hover_phase = fmod(position.x * 0.037, TAU)
+	match enemy_type:
+		"mecha_golem":
+			enemy_name = "THE RUSTED COLOSSUS"
+			max_health = 420.0
+		"undead_executioner":
+			max_health = 680.0
 	current_health = max_health
 	if is_main_boss:
 		add_to_group("boss")
 	else:
 		add_to_group("enemies")
 	_setup_visuals()
+	_base_visual_scale = anim_sprite.scale
+	_base_visual_y = anim_sprite.position.y
 
 func _setup_visuals() -> void:
 	if box_rect:
@@ -105,19 +120,19 @@ func _setup_visuals() -> void:
 			hit_radius = maxf(hit_radius, 18.0)
 		"gothic_skeleton":
 			_add_strip_anim(sf, "idle", GP_DIR + "skeleton_walk.png", 8, 9.0, true)
-			_add_strip_anim(sf, "attack", RV_DIR + "sp_skeleton_attack.png", 17, 20.0, false)
+			_add_strip_anim(sf, "attack", GP_DIR + "skeleton_walk.png", 8, 20.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -2)
 			hit_radius = 15.0
 		"burning_ghoul":
 			_add_strip_anim(sf, "idle", GP_DIR + "burning_ghoul.png", 16, 13.0, true)
-			_add_strip_anim(sf, "attack", GP_DIR + "burning_ghoul.png", 16, 18.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "burning_ghoul.png", 16, 26.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, -4)
 			hit_radius = 16.0
 		"hell_hound":
 			_add_strip_anim(sf, "idle", GP_DIR + "hell_hound_idle.png", 6, 8.0, true)
-			_add_strip_anim(sf, "attack", GP_DIR + "hell_hound_run.png", 5, 14.0, true)
+			_add_strip_anim(sf, "attack", GP_DIR + "hell_hound_run.png", 5, 14.0, false)
 			anim_sprite.scale = Vector2(0.95, 0.95)
 			anim_sprite.position = Vector2(0, 6)
 			hit_radius = 16.0
@@ -180,7 +195,7 @@ func _setup_visuals() -> void:
 	anim_sprite.play("idle")
 
 	if label_node:
-		if enemy_type in ["bat", "slime", "ceiling_slime", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "hooded_knight", "wisp"]:
+		if enemy_type in ["bat", "slime", "ceiling_slime", "skeleton", "gothic_skeleton", "burning_ghoul", "hell_hound", "ghost", "wizard", "hooded_knight", "wisp", "mecha_golem", "undead_executioner"]:
 			label_node.visible = false
 		else:
 			label_node.position = Vector2(-84, -84 if is_main_boss else -58)
@@ -261,6 +276,9 @@ var _summoned := false
 var _cleaves := 0
 var _strike_spent := false
 var _attack_frames := 1
+var _base_visual_scale := Vector2.ONE
+var _base_visual_y := 0.0
+var _encounter_spawns: Array[Node2D] = []
 
 func apply_stagger(duration: float = 1.5) -> void:
 	if is_dead or not active or duration <= 0.0:
@@ -318,6 +336,8 @@ func _update_patrol(delta: float, player: Node2D) -> void:
 	var aggro_range := 135.0
 	if enemy_type in ["skeleton_guard", "flying_demon"]:
 		aggro_range = 190.0
+	elif enemy_type in MELEE_CHASERS:
+		aggro_range = MELEE_CHASE_LEASH
 	elif is_main_boss or enemy_type in ["undead_executioner", "mecha_golem", "wizard"]:
 		aggro_range = 260.0
 
@@ -325,7 +345,8 @@ func _update_patrol(delta: float, player: Node2D) -> void:
 		_patrol(delta)
 		return
 	var offset := player.global_position - global_position
-	if offset.length() > aggro_range or not _has_line_of_sight(player):
+	var target_beyond_leash := enemy_type in MELEE_CHASERS and absf(position.x + offset.x - origin_pos.x) > MELEE_CHASE_LEASH
+	if offset.length() > aggro_range or target_beyond_leash or not _has_line_of_sight(player):
 		_patrol(delta)
 		return
 
@@ -352,22 +373,23 @@ func _update_patrol(delta: float, player: Node2D) -> void:
 			_move_horizontal(direction * move_speed * delta)
 		elif attack_cooldown <= 0.0:
 			_begin_windup(attack, player.global_position.x)
-	elif absf(offset.x) > _attack_reach(attack) or absf(offset.y) > _strike_height():
+	elif absf(offset.x) > _attack_start_range(attack) or absf(offset.y) > _strike_height():
 		_move_horizontal(direction * move_speed * delta)
 	elif attack_cooldown <= 0.0:
 		_begin_windup(attack, player.global_position.x)
 
 func _patrol(delta: float) -> void:
-	position.x = clampf(position.x + patrol_dir * move_speed * delta,
-		origin_pos.x - patrol_range, origin_pos.x + patrol_range)
-	if position.x >= origin_pos.x + patrol_range:
-		patrol_dir = -1.0
-	elif position.x <= origin_pos.x - patrol_range:
-		patrol_dir = 1.0
+	var patrol_limit := origin_pos.x + patrol_dir * patrol_range
+	if absf(position.x - origin_pos.x) > patrol_range:
+		patrol_dir = -signf(position.x - origin_pos.x)
+		patrol_limit = origin_pos.x + patrol_dir * patrol_range
 	_set_facing(patrol_dir)
+	position.x = move_toward(position.x, patrol_limit, move_speed * delta)
+	if is_equal_approx(position.x, patrol_limit):
+		patrol_dir = -patrol_dir
 
 func _move_horizontal(distance: float) -> void:
-	var leash := patrol_range * 1.4
+	var leash := MELEE_CHASE_LEASH if enemy_type in MELEE_CHASERS else patrol_range * 1.4
 	position.x = clampf(position.x + distance, origin_pos.x - leash, origin_pos.x + leash)
 
 func _begin_windup(attack: Attack, target_x: float) -> void:
@@ -376,8 +398,12 @@ func _begin_windup(attack: Attack, target_x: float) -> void:
 	_attack = attack
 	_attack_dir = -1.0 if target_x < global_position.x else 1.0
 	_windup_duration = 0.55 if attack in [Attack.SLAM, Attack.SUMMON] else 0.5
-	if _phase_two and attack == Attack.SLASH:
-		_windup_duration = 0.45
+	if enemy_type == "hell_hound":
+		_windup_duration = 0.38
+	elif enemy_type == "mecha_golem":
+		_windup_duration *= 1.5
+	elif _phase_two and attack != Attack.SUMMON:
+		_windup_duration *= 0.82
 	_set_facing(_attack_dir)
 	_play_idle()
 	if anim_sprite.sprite_frames.has_animation("telegraph"):
@@ -392,12 +418,38 @@ func _begin_windup(attack: Attack, target_x: float) -> void:
 	_update_telegraph()
 
 func _update_telegraph() -> void:
-	var flash := 0.5 + 0.5 * cos(_state_time * TAU * 5.0)
-	anim_sprite.modulate = Color(1.8, 0.52, 0.43).lerp(Color(2.1, 1.65, 0.67), flash)
+	var charge := clampf(_state_time / _windup_duration, 0.0, 1.0)
+	if enemy_type == "hell_hound":
+		anim_sprite.scale = _base_visual_scale * Vector2(1.0 + 0.18 * charge, 1.0 - 0.28 * charge)
+		anim_sprite.position.y = _base_visual_y + 3.0 * charge
+		anim_sprite.modulate = Color.WHITE.lerp(Color(1.35, 0.60, 0.65), charge)
+	elif enemy_type == "burning_ghoul":
+		anim_sprite.modulate = Color.WHITE.lerp(Color(1.7, 0.72, 0.32), charge)
+	else:
+		var flash := 0.5 + 0.5 * cos(_state_time * TAU * 5.0)
+		anim_sprite.modulate = Color(1.8, 0.52, 0.43).lerp(Color(2.1, 1.65, 0.67), flash)
 	queue_redraw()
 
 func _draw() -> void:
-	if _state != State.WINDUP or is_dead or not active:
+	if is_dead or not active:
+		return
+	if _state == State.ATTACK and enemy_type in CLAW_WINDOWS:
+		_draw_claw_slash(_state_time / _attack_duration)
+		return
+	if _state != State.WINDUP:
+		return
+	if enemy_type == "hell_hound":
+		return
+	if enemy_type == "burning_ghoul":
+		var charge := _state_time / _windup_duration
+		var palm := Vector2(_attack_dir * 13.0, -12.0)
+		var size := lerpf(2.0, 11.0, charge)
+		draw_colored_polygon(PackedVector2Array([
+			palm + Vector2(-size * 0.60, 2), palm + Vector2(-size * 0.25, -size * 0.65),
+			palm + Vector2(_attack_dir * size * 0.25, -size), palm + Vector2(size * 0.67, 1),
+			palm + Vector2(0, size * 0.35),
+		]), Color("db512b"))
+		draw_rect(Rect2(palm - Vector2(1, size * 0.40), Vector2(2, size * 0.55)), Color("ffc078"))
 		return
 	var spark := Vector2(_attack_dir * (hit_radius + 6.0), -24.0)
 	var size_px := 6.0 + 4.0 * _state_time / _windup_duration
@@ -408,10 +460,33 @@ func _draw() -> void:
 	draw_line(spark - Vector2(0.0, size_px * 0.75), spark + Vector2(0.0, size_px * 0.75), Color("ffdf78"), 2.0)
 	draw_line(spark - Vector2(size_px * 0.58, 0.0), spark + Vector2(size_px * 0.58, 0.0), Color("fff1a9"), 2.0)
 
+func _draw_claw_slash(progress: float) -> void:
+	var window: Vector2 = CLAW_WINDOWS[enemy_type]
+	if progress < window.x or progress > window.y:
+		return
+	var sweep := inverse_lerp(window.x, window.y, progress)
+	var is_fiery := enemy_type == "burning_ghoul"
+	var center := Vector2(_attack_dir * 8.0, -7.0 if enemy_type == "hell_hound" else -13.0)
+	var points := PackedVector2Array()
+	for i in range(10):
+		var angle := lerpf(-1.15, 0.70, sweep) - i * 0.12
+		points.append(center + Vector2(_attack_dir * cos(angle), sin(angle)) * 23.0)
+	var opacity := 1.0 - sweep * 0.65
+	var shade := Color("b53621") if is_fiery else Color("950517")
+	var edge := Color("ffbd68") if is_fiery else Color("ff455e")
+	draw_polyline(points, Color(shade, opacity), 4.0)
+	draw_polyline(points, Color(edge, opacity), 1.5)
+	if is_fiery:
+		for i in range(5):
+			var angle := i * TAU / 5.0 + 0.3
+			var ember := points[0] + Vector2.from_angle(angle) * (2.0 + 10.0 * sweep)
+			draw_rect(Rect2(ember.round(), Vector2(2, 2)), Color(edge, opacity))
+
 func _begin_attack() -> void:
 	_state = State.ATTACK
 	_state_time = 0.0
 	_strike_spent = false
+	_reset_hound_pose()
 	if enemy_type == "mecha_golem":
 		_next_alternate = not _next_alternate
 	elif enemy_type == "undead_executioner":
@@ -438,7 +513,7 @@ func _begin_attack() -> void:
 		_attack_frames = frames.get_frame_count(animation)
 		if _attack_frames > 1:
 			var fps := frames.get_animation_speed(animation)
-			if _phase_two and _attack == Attack.SLASH:
+			if _phase_two and _attack in [Attack.SLASH, Attack.SWEEP]:
 				fps *= 1.28
 			_attack_duration = _attack_frames / fps
 		anim_sprite.play(animation)
@@ -449,6 +524,24 @@ func _begin_attack() -> void:
 func _update_attack(delta: float, player: Node2D) -> void:
 	var progress := minf(_state_time / _attack_duration, 1.0)
 	var frame := mini(floori(progress * _attack_frames), _attack_frames - 1)
+	if enemy_type in CLAW_WINDOWS:
+		queue_redraw()
+		var lunge_speed := 0.65
+		var lunge_window := Vector2(0.20, 0.53)
+		if enemy_type == "hell_hound":
+			var flight := clampf(inverse_lerp(0.06, 0.94, progress), 0.0, 1.0)
+			position.y = origin_pos.y - 80.0 * flight * (1.0 - flight)
+			lunge_speed = 1.35
+			lunge_window = Vector2(0.10, 0.73)
+		elif enemy_type == "burning_ghoul":
+			lunge_speed = 1.05
+			lunge_window = Vector2(0.18, 0.58)
+		if progress >= lunge_window.x and progress <= lunge_window.y:
+			var lunge := dash_speed * lunge_speed * delta
+			if player:
+				var gap := (player.global_position.x - global_position.x) * _attack_dir
+				lunge = minf(lunge, maxf(0.0, gap - 6.0))
+			_move_horizontal(_attack_dir * lunge)
 	if anim_sprite.animation != &"idle":
 		anim_sprite.frame = frame
 	match _attack:
@@ -481,8 +574,11 @@ func _update_attack(delta: float, player: Node2D) -> void:
 		_set_facing(_attack_dir)
 
 func _is_strike_frame(frame: int, progress: float) -> bool:
+	if enemy_type in CLAW_WINDOWS:
+		var window: Vector2 = CLAW_WINDOWS[enemy_type]
+		return progress >= window.x and progress <= window.y
 	match enemy_type:
-		"skeleton", "gothic_skeleton":
+		"skeleton":
 			return frame >= 7 and frame <= 11
 		"hooded_knight":
 			return progress >= 0.30 and progress <= 0.60
@@ -505,6 +601,14 @@ func _attack_reach(attack: Attack) -> float:
 	if enemy_type == "hooded_knight":
 		return hit_radius + 23.0
 	return hit_radius + 18.0
+
+func _attack_start_range(attack: Attack) -> float:
+	var reach := _attack_reach(attack)
+	if enemy_type == "hell_hound":
+		return reach + 32.0
+	if enemy_type == "burning_ghoul":
+		return reach + 16.0
+	return reach
 
 func _strike_height() -> float:
 	return 45.0 if enemy_type in ["mecha_golem", "undead_executioner"] else 30.0
@@ -543,6 +647,8 @@ func _fire_projectile(player: Node2D) -> void:
 	sprite.play("fly")
 	get_parent().add_child(shot)
 	shot.global_position = muzzle
+	if enemy_type == "mecha_golem":
+		_track_encounter_spawn(shot)
 
 func _spawn_wraiths() -> void:
 	for side in [-1.0, 1.0]:
@@ -561,6 +667,43 @@ func _spawn_wraiths() -> void:
 		hurtbox.shape = circle
 		wraith.add_child(hurtbox)
 		get_parent().add_child(wraith)
+		_track_encounter_spawn(wraith)
+
+func _track_encounter_spawn(node: Node2D) -> void:
+	_encounter_spawns.append(node)
+	node.tree_exited.connect(func(): _encounter_spawns.erase(node), CONNECT_ONE_SHOT)
+
+func _clear_encounter_spawns() -> void:
+	for node in _encounter_spawns:
+		if is_instance_valid(node):
+			node.hide()
+			node.set_physics_process(false)
+			node.queue_free()
+	_encounter_spawns.clear()
+
+func reset_encounter() -> void:
+	if is_dead or not active:
+		return
+	_clear_encounter_spawns()
+	position = origin_pos
+	reset_physics_interpolation()
+	current_health = max_health
+	if label_node and label_node.visible:
+		label_node.text = "%s (%d)" % [enemy_name, int(ceil(current_health))]
+	if hp_bar_bg and hp_bar_fill:
+		hp_bar_fill.size.x = hp_bar_bg.size.x
+		hp_bar_bg.hide()
+	patrol_dir = 1.0
+	attack_cooldown = 1.8
+	is_staggered = false
+	stagger_timer = 0.0
+	_phase_two = false
+	_summoned = false
+	_cleaves = 0
+	_next_alternate = false
+	_resume_patrol()
+	_set_facing(patrol_dir)
+	queue_redraw()
 
 func _resume_patrol() -> void:
 	_state = State.PATROL
@@ -569,8 +712,15 @@ func _resume_patrol() -> void:
 	_play_idle()
 
 func _play_idle() -> void:
+	_reset_hound_pose()
 	if anim_sprite and anim_sprite.sprite_frames.has_animation("idle"):
 		anim_sprite.play("idle")
+
+func _reset_hound_pose() -> void:
+	if enemy_type == "hell_hound":
+		position.y = origin_pos.y
+		anim_sprite.scale = _base_visual_scale
+		anim_sprite.position.y = _base_visual_y
 
 func _has_line_of_sight(target: Node2D) -> bool:
 	var space := get_world_2d().direct_space_state
@@ -581,8 +731,6 @@ func _has_line_of_sight(target: Node2D) -> bool:
 func _set_facing(dir_x: float) -> void:
 	if anim_sprite and absf(dir_x) > 0.05:
 		var faces_left_by_default := enemy_type in ["gothic_skeleton", "burning_ghoul", "hell_hound", "flying_demon", "nightmare_boss"]
-		if enemy_type == "gothic_skeleton" and _state == State.ATTACK:
-			faces_left_by_default = false
 		anim_sprite.flip_h = (dir_x > 0.0) if faces_left_by_default else (dir_x < 0.0)
 
 func _base_tint() -> Color:
@@ -615,16 +763,16 @@ func _show_crit() -> void:
 	rise.parallel().tween_property(popup, "modulate:a", 0.0, 0.35).set_delay(0.30)
 	rise.finished.connect(popup.queue_free)
 
-func take_damage(amount: float = 35.0) -> void:
+func take_damage(amount: float = 22.0) -> void:
 	if is_dead or not active:
 		return
 	if is_staggered:
-		amount *= 2.0
+		amount *= 1.75
 		is_staggered = false
 		_restore_tint()
 		_show_crit()
 	current_health = maxf(0.0, current_health - amount)
-	if enemy_type == "undead_executioner" and current_health < max_health * 0.5:
+	if enemy_type == "undead_executioner" and current_health <= max_health * 0.5:
 		_phase_two = true
 	if label_node and label_node.visible:
 		label_node.text = "%s (%d)" % [enemy_name, int(ceil(current_health))]
@@ -662,6 +810,8 @@ func _spawn_damage_popup(amount: float) -> void:
 
 func _die() -> void:
 	is_dead = true
+	_reset_hound_pose()
+	_clear_encounter_spawns()
 	set_deferred("monitoring", false)
 	set_deferred("monitorable", false)
 	_restore_tint()

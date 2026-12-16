@@ -2,7 +2,10 @@ extends Node
 
 const CONFIG_PATH = "user://settings.cfg"
 
-var master_volume: float = 85.0 # 0% to 100%
+const DEFAULT_VOLUME := 85.0
+
+var master_volume: float = DEFAULT_VOLUME # 0% to 100%
+var _last_nonzero_volume: float = DEFAULT_VOLUME
 var resolution_index: int = 2   # Default 1920x1080
 var is_fullscreen: bool = false
 var graphics_quality: String = "high" # "high", "normal", "low"
@@ -33,7 +36,12 @@ func _ready():
 func load_settings():
 	var cfg = ConfigFile.new()
 	if cfg.load(CONFIG_PATH) == OK:
-		master_volume = cfg.get_value("audio", "master_volume", 85.0)
+		master_volume = clampf(cfg.get_value("audio", "master_volume", DEFAULT_VOLUME), 0.0, 100.0)
+		_last_nonzero_volume = clampf(cfg.get_value("audio", "last_nonzero_volume", DEFAULT_VOLUME), 0.0, 100.0)
+		if master_volume > 0.0:
+			_last_nonzero_volume = master_volume
+		elif _last_nonzero_volume <= 0.0:
+			_last_nonzero_volume = DEFAULT_VOLUME
 		resolution_index = cfg.get_value("display", "resolution_index", 2)
 		is_fullscreen = cfg.get_value("display", "is_fullscreen", false)
 		graphics_quality = cfg.get_value("graphics", "graphics_quality", "high")
@@ -41,6 +49,7 @@ func load_settings():
 func save_settings():
 	var cfg = ConfigFile.new()
 	cfg.set_value("audio", "master_volume", master_volume)
+	cfg.set_value("audio", "last_nonzero_volume", _last_nonzero_volume)
 	cfg.set_value("display", "resolution_index", resolution_index)
 	cfg.set_value("display", "is_fullscreen", is_fullscreen)
 	cfg.set_value("graphics", "graphics_quality", graphics_quality)
@@ -52,8 +61,13 @@ func apply_all_settings():
 	apply_graphics_quality(graphics_quality)
 
 # ================= AUDIO =================
+func toggle_sound() -> void:
+	set_volume(0.0 if master_volume > 0.0 else _last_nonzero_volume)
+
 func set_volume(val: float):
 	master_volume = clampf(val, 0.0, 100.0)
+	if master_volume > 0.0:
+		_last_nonzero_volume = master_volume
 	apply_volume(master_volume)
 	save_settings()
 	emit_signal("volume_changed", master_volume)
