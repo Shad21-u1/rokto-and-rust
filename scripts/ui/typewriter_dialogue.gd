@@ -37,15 +37,16 @@ func _build_ui() -> void:
 	_panel.offset_right = 460
 	_panel.offset_bottom = -42
 
-	_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var style := StyleBoxTexture.new()
-	style.texture = preload("res://assets/sprites/ui/gothic_panel_9slice.png")
-	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		style.set_texture_margin(side, 19.0)
-	style.content_margin_left = 26.0
-	style.content_margin_right = 26.0
-	style.content_margin_top = 18.0
-	style.content_margin_bottom = 16.0
+	_panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.05, 0.09, 0.88)
+	style.border_color = Color(0.54, 0.41, 0.27, 0.90)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(2)
+	style.content_margin_left = 24.0
+	style.content_margin_right = 24.0
+	style.content_margin_top = 16.0
+	style.content_margin_bottom = 14.0
 	_panel.add_theme_stylebox_override("panel", style)
 	root.add_child(_panel)
 
@@ -58,9 +59,10 @@ func _build_ui() -> void:
 		font_res = load("res://assets/fonts/CinzelDecorative-Bold.ttf")
 
 	_speaker_lbl = Label.new()
-	_speaker_lbl.text = "* CASTLE OVERLORD"
+	_speaker_lbl.text = "OVERLORD"
 	if font_res:
 		_speaker_lbl.add_theme_font_override("font", font_res)
+	_speaker_lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_speaker_lbl.add_theme_font_size_override("font_size", 18)
 	_speaker_lbl.add_theme_color_override("font_color", Color(0.95, 0.65, 1.0, 1.0))
 	vbox.add_child(_speaker_lbl)
@@ -69,16 +71,22 @@ func _build_ui() -> void:
 	_body_lbl.bbcode_enabled = false
 	_body_lbl.fit_content = false
 	_body_lbl.scroll_active = false
+	_body_lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_lbl.add_theme_font_size_override("normal_font_size", 21)
 	_body_lbl.add_theme_color_override("default_color", Color(0.96, 0.95, 1.0, 1.0))
+	_body_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	_body_lbl.add_theme_constant_override("outline_size", 1)
 	vbox.add_child(_body_lbl)
 
 	_prompt_lbl = Label.new()
 	_prompt_lbl.text = "[ SPACE / CLICK ]"
 	_prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_prompt_lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_prompt_lbl.add_theme_font_size_override("font_size", 13)
 	_prompt_lbl.add_theme_color_override("font_color", Color(0.75, 0.68, 0.95, 0.85))
+	_prompt_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	_prompt_lbl.add_theme_constant_override("outline_size", 1)
 	vbox.add_child(_prompt_lbl)
 
 func start_dialogue(entries: Array) -> void:
@@ -93,9 +101,9 @@ func start_dialogue(entries: Array) -> void:
 
 func _begin_line() -> void:
 	var entry: Dictionary = _lines[_line_idx]
-	_speaker_lbl.text = "* " + str(entry.get("speaker", "UNKNOWN"))
+	_speaker_lbl.text = str(entry.get("speaker", "UNKNOWN"))
 	_speaker_lbl.add_theme_color_override("font_color", entry.get("color", Color(0.95, 0.65, 1.0, 1.0)))
-	_body_lbl.text = "* " + str(entry.get("text", ""))
+	_body_lbl.text = str(entry.get("text", ""))
 	_body_lbl.visible_characters = 0
 	_char_idx = 0
 	_char_timer = 0.0

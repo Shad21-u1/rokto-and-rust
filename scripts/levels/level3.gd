@@ -24,6 +24,7 @@ extends Node2D
 
 const NababHudBarScript = preload("res://scripts/ui/nabab_hud_bar.gd")
 const TypewriterDialogueScript = preload("res://scripts/ui/typewriter_dialogue.gd")
+const EnemyScript = preload("res://scripts/levels/level3_enemy.gd")
 const MovingPlatformScript = preload("res://scripts/levels/moving_platform.gd")
 
 var heart_icons: Array = []
@@ -34,10 +35,12 @@ var dialogue_ui: CanvasLayer = null
 var boss_music: AudioStreamPlayer = null
 
 var has_key: bool = false
+var has_colosseum_key: bool = false
 var chest_opened: bool = false
 var gate1_opened: bool = false
 var mini_boss_intro_done: bool = false
 var mini_boss_defeated: bool = false
+var keep_hatch_opened: bool = false
 var gate2_opened: bool = false
 var boss_defeated: bool = false
 var boss_fight_started: bool = false
@@ -58,6 +61,10 @@ var warm_lights: Array = []
 var cool_lights: Array = []
 var chest_sprite: AnimatedSprite2D = null
 var tutorial_plaques: Array[Control] = []
+var world_ui_layer: CanvasLayer = null
+var _unshaded_mat: CanvasItemMaterial = null
+var keep_floor_hatch: StaticBody2D = null
+var colosseum_key_area: Area2D = null
 var _parry_assist_used: bool = false
 var _parry_assist_active: bool = false
 var _first_parry_shown: bool = false
@@ -132,6 +139,9 @@ func _ready() -> void:
 		camera.limit_right = 3840
 		camera.limit_bottom = 1120
 
+	_ensure_world_ui_layer()
+	_style_hud_banner(status_banner)
+	_style_hud_banner(objective_label)
 	_setup_hud_hearts()
 	_setup_dialogue_and_audio()
 	_setup_dead_cells_features()
@@ -225,6 +235,12 @@ func _setup_dead_cells_features() -> void:
 	teleporter_spots.append({"pos": Vector2(1904, 240), "label": "WATCHTOWER RUNE"})
 	teleporter_spots.append({"pos": Vector2(2384, 416), "label": "KEEP RUNE"})
 	teleporter_spots.append({"pos": Vector2(3136, 928), "label": "COLOSSEUM RUNE"})
+	teleporter_spots.append({
+		"pos": Vector2(1628, 928),
+		"label": "RETURN TO GATE 2",
+		"direct_dest": Vector2(2920, 416),
+		"always_unlocked": true,
+	})
 
 	var make_grounded_prop := func(texture: Texture2D, ground: Vector2) -> Sprite2D:
 		var prop := Sprite2D.new()
@@ -245,56 +261,99 @@ func _setup_dead_cells_features() -> void:
 	var waystone_texture := preload("res://assets/sprites/gothic_pack/waystone_portal.png")
 	for teleporter in teleporter_spots:
 		var waystone: Sprite2D = make_grounded_prop.call(waystone_texture, teleporter["pos"])
-		waystone.modulate = Color(1.15, 0.95, 1.1) if teleporter_unlocked else Color(0.55, 0.52, 0.62)
+		var unlocked_now: bool = teleporter_unlocked or bool(teleporter.get("always_unlocked", false))
+		waystone.modulate = Color(1.15, 0.95, 1.1) if unlocked_now else Color(0.55, 0.52, 0.62)
 		teleporter["sprite"] = waystone
 
 	const KEYS_DIR := "res://assets/sprites/ui/pixel_keys/Tiles Black/"
 	key_tex_e = load(KEYS_DIR + "pxkb_e.png") if ResourceLoader.exists(KEYS_DIR + "pxkb_e.png") else null
 	key_tex_f = load(KEYS_DIR + "pxkb_f.png") if ResourceLoader.exists(KEYS_DIR + "pxkb_f.png") else null
 
+	_ensure_world_ui_layer()
 	interact_prompt = PanelContainer.new()
 	interact_prompt.visible = false
-	interact_prompt.z_index = 45
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.06, 0.14, 0.90)
-	sb.border_color = Color(0.58, 0.44, 0.82, 0.95)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(2)
-	sb.content_margin_left = 4
-	sb.content_margin_right = 5
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 2
+	interact_prompt.z_index = 25
+	interact_prompt.scale = Vector2(0.25, 0.25)
+	interact_prompt.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	interact_prompt.material = _unshaded_mat
+	var sb := _make_clean_plaque_style()
 	interact_prompt.add_theme_stylebox_override("panel", sb)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 4)
+	hbox.add_theme_constant_override("separation", 10)
 	interact_prompt.add_child(hbox)
 
 	interact_key_icon = TextureRect.new()
-	interact_key_icon.custom_minimum_size = Vector2(12, 12)
+	interact_key_icon.custom_minimum_size = Vector2(36, 36)
 	interact_key_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	interact_key_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	interact_key_icon.material = _unshaded_mat
 	hbox.add_child(interact_key_icon)
 
 	interact_text_label = Label.new()
-	interact_text_label.add_theme_font_size_override("font_size", 8)
-	interact_text_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62, 1.0))
-	interact_text_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
-	interact_text_label.add_theme_constant_override("shadow_offset_x", 1)
-	interact_text_label.add_theme_constant_override("shadow_offset_y", 1)
+	interact_text_label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	interact_text_label.material = _unshaded_mat
+	interact_text_label.add_theme_font_size_override("font_size", 28)
+	interact_text_label.add_theme_color_override("font_color", Color(0.98, 0.91, 0.68, 1.0))
+	interact_text_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	interact_text_label.add_theme_constant_override("outline_size", 3)
 	hbox.add_child(interact_text_label)
-	add_child(interact_prompt)
+	world_ui_layer.add_child(interact_prompt)
 	_build_crypt_tutorial_plaques()
+
+func _ensure_world_ui_layer() -> void:
+	if _unshaded_mat == null:
+		_unshaded_mat = CanvasItemMaterial.new()
+		_unshaded_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	if world_ui_layer == null or not is_instance_valid(world_ui_layer):
+		world_ui_layer = CanvasLayer.new()
+		world_ui_layer.name = "WorldUILayer"
+		world_ui_layer.layer = 2
+		world_ui_layer.follow_viewport_enabled = true
+		world_ui_layer.follow_viewport_scale = 1.0
+		add_child(world_ui_layer)
+
+func _make_clean_plaque_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.05, 0.09, 0.85)
+	style.border_color = Color(0.54, 0.41, 0.27, 0.88)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14
+	style.content_margin_right = 16
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	return style
+
+func _style_hud_banner(lbl: Label) -> void:
+	if not lbl:
+		return
+	lbl.remove_theme_font_override("font")
+	lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	lbl.add_theme_constant_override("outline_size", 1)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.05, 0.09, 0.85)
+	sb.border_color = Color(0.54, 0.41, 0.27, 0.85)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	lbl.add_theme_stylebox_override("normal", sb)
 
 func _build_crypt_tutorial_plaques() -> void:
 	for p in tutorial_plaques:
 		if is_instance_valid(p):
 			p.queue_free()
 	tutorial_plaques.clear()
+	_ensure_world_ui_layer()
 	const WHITE_KEYS_DIR := "res://assets/sprites/ui/pixel_keys/Tiles White/"
 	var plaque_defs := [
 		{
 			"pos": Vector2(165.0, 876.0),
+			"fade": true,
 			"parts": [
 				{"key": "pxkw_a.png", "label": ""},
 				{"key": "pxkw_d.png", "label": "MOVE"},
@@ -306,18 +365,28 @@ func _build_crypt_tutorial_plaques() -> void:
 		},
 		{
 			"pos": Vector2(325.0, 876.0),
+			"fade": true,
 			"parts": [
 				{"badge": "LMB", "label": "STRIKE"},
 				{"sep": true},
-				{"badge": "RMB", "label": "PARRY FLASHES"},
+				{"badge": "RMB", "label": "PARRY"},
 			]
 		},
 		{
 			"pos": Vector2(620.0, 876.0),
+			"fade": true,
 			"parts": [
-				{"key": "pxkw_q.png", "label": "BLOOD MEND (50 ROKTO)"},
+				{"key": "pxkw_q.png", "label": "MEND"},
 				{"sep": true},
-				{"key": "pxkw_t.png", "label": "OVERDRIVE / BLOOD SACRIFICE"},
+				{"key": "pxkw_t.png", "label": "OVERDRIVE"},
+			]
+		},
+		{
+			"pos": Vector2(1464.0, 890.0),
+			"fade": false,
+			"parts": [
+				{"badge": "WALL", "label": "CLING +"},
+				{"key": "pxkw_spacebar.png", "label": "JUMP"},
 			]
 		},
 	]
@@ -325,55 +394,57 @@ func _build_crypt_tutorial_plaques() -> void:
 		var panel := PanelContainer.new()
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.z_index = 20
-		panel.scale = Vector2(0.45, 0.45)
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.06, 0.04, 0.10, 0.78)
-		style.border_color = Color(0.46, 0.36, 0.62, 0.72)
-		style.set_border_width_all(1)
-		style.set_corner_radius_all(2)
-		style.content_margin_left = 5
-		style.content_margin_right = 6
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		panel.add_theme_stylebox_override("panel", style)
+		panel.scale = Vector2(0.25, 0.25)
+		panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		panel.material = _unshaded_mat
+		panel.set_meta("fade_on_climb", bool(pd.get("fade", true)))
+		panel.add_theme_stylebox_override("panel", _make_clean_plaque_style())
 		var row := HBoxContainer.new()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 3)
+		row.add_theme_constant_override("separation", 8)
 		panel.add_child(row)
 		for item in pd["parts"]:
 			if item.has("sep"):
 				var dot := Label.new()
 				dot.text = " • "
-				dot.add_theme_font_size_override("font_size", 8)
-				dot.add_theme_color_override("font_color", Color(0.68, 0.56, 0.76, 0.85))
+				dot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+				dot.material = _unshaded_mat
+				dot.add_theme_font_size_override("font_size", 28)
+				dot.add_theme_color_override("font_color", Color(0.72, 0.62, 0.50, 0.9))
 				row.add_child(dot)
 				continue
 			if item.has("key"):
 				var kpath: String = WHITE_KEYS_DIR + str(item["key"])
 				if ResourceLoader.exists(kpath):
 					var icon := TextureRect.new()
-					icon.custom_minimum_size = Vector2(12, 12)
+					icon.custom_minimum_size = Vector2(36, 36)
 					icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 					icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+					icon.material = _unshaded_mat
 					icon.texture = load(kpath)
 					row.add_child(icon)
 			elif item.has("badge"):
 				var badge := Label.new()
 				badge.text = "[" + str(item["badge"]) + "]"
-				badge.add_theme_font_size_override("font_size", 8)
+				badge.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+				badge.material = _unshaded_mat
+				badge.add_theme_font_size_override("font_size", 28)
 				badge.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86, 1.0))
+				badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+				badge.add_theme_constant_override("outline_size", 3)
 				row.add_child(badge)
 			var lbl_str: String = str(item.get("label", ""))
 			if lbl_str != "":
 				var lbl := Label.new()
 				lbl.text = lbl_str
-				lbl.add_theme_font_size_override("font_size", 8)
-				lbl.add_theme_color_override("font_color", Color(0.92, 0.87, 0.80, 0.95))
-				lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
-				lbl.add_theme_constant_override("shadow_offset_x", 1)
-				lbl.add_theme_constant_override("shadow_offset_y", 1)
+				lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+				lbl.material = _unshaded_mat
+				lbl.add_theme_font_size_override("font_size", 28)
+				lbl.add_theme_color_override("font_color", Color(0.94, 0.90, 0.84, 0.98))
+				lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+				lbl.add_theme_constant_override("outline_size", 3)
 				row.add_child(lbl)
-		add_child(panel)
+		world_ui_layer.add_child(panel)
 		panel.reset_size()
 		panel.position = pd["pos"] - Vector2(panel.size.x * panel.scale.x * 0.5, 0.0)
 		tutorial_plaques.append(panel)
@@ -387,16 +458,17 @@ func _update_interact_prompt() -> void:
 			interact_key_icon.visible = (key_tex_e != null)
 			interact_text_label.text = "EXAMINE LORE"
 			interact_prompt.reset_size()
-			interact_prompt.position = lr["pos"] + Vector2(-interact_prompt.size.x * 0.5, -56)
+			interact_prompt.position = lr["pos"] + Vector2(-interact_prompt.size.x * interact_prompt.scale.x * 0.5, -56)
 			interact_prompt.visible = true
 			return
 	for tp in teleporter_spots:
 		if player.global_position.distance_to(tp["pos"]) < 56.0:
-			interact_key_icon.texture = key_tex_f if teleporter_unlocked else null
-			interact_key_icon.visible = (teleporter_unlocked and key_tex_f != null)
-			interact_text_label.text = "TELEPORT" if teleporter_unlocked else "WAYSTONE LOCKED (REACH KEEP)"
+			var tp_ready: bool = teleporter_unlocked or bool(tp.get("always_unlocked", false))
+			interact_key_icon.texture = key_tex_f if tp_ready else null
+			interact_key_icon.visible = (tp_ready and key_tex_f != null)
+			interact_text_label.text = str(tp.get("label", "TELEPORT")) if (tp_ready and tp.has("direct_dest")) else ("TELEPORT" if tp_ready else "WAYSTONE LOCKED")
 			interact_prompt.reset_size()
-			interact_prompt.position = tp["pos"] + Vector2(-interact_prompt.size.x * 0.5, FLOOR_VISUAL_OFFSET - 63.0 - interact_prompt.size.y)
+			interact_prompt.position = tp["pos"] + Vector2(-interact_prompt.size.x * interact_prompt.scale.x * 0.5, FLOOR_VISUAL_OFFSET - 63.0 - interact_prompt.size.y * interact_prompt.scale.y)
 			interact_prompt.visible = true
 			return
 	interact_prompt.visible = false
@@ -410,12 +482,14 @@ func _process(delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.002
 	if key_area and is_instance_valid(key_area) and not has_key:
 		key_area.position.y = 224.0 + sin(t) * 3.5
+	if colosseum_key_area and is_instance_valid(colosseum_key_area) and not has_colosseum_key:
+		colosseum_key_area.position.y = 902.0 + sin(t * 1.15) * 3.5
 
 	if player and is_instance_valid(player) and not player.get("is_dead"):
 		_check_zone_triggers()
 		var fade_out: bool = player.global_position.y < 700.0
 		for pl in tutorial_plaques:
-			if is_instance_valid(pl):
+			if is_instance_valid(pl) and bool(pl.get_meta("fade_on_climb", true)):
 				var target_a := 0.0 if fade_out else 1.0
 				pl.modulate.a = move_toward(pl.modulate.a, target_a, delta * 2.5)
 				pl.visible = pl.modulate.a > 0.01
@@ -533,14 +607,16 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					_run_boss_dialogue(lr["lines"], func(): pass)
 					return
-		elif event.keycode == KEY_F and teleporter_unlocked and player and is_instance_valid(player) and not player.get("controls_locked"):
+		elif event.keycode == KEY_F and player and is_instance_valid(player) and not player.get("controls_locked"):
 			for i in range(teleporter_spots.size()):
-				if player.global_position.distance_to(teleporter_spots[i]["pos"]) < 54.0:
-					var dest: Vector2 = teleporter_spots[(i + 1) % teleporter_spots.size()]["pos"]
+				var tp: Dictionary = teleporter_spots[i]
+				var tp_ready: bool = teleporter_unlocked or bool(tp.get("always_unlocked", false))
+				if tp_ready and player.global_position.distance_to(tp["pos"]) < 54.0:
+					var dest: Vector2 = tp.get("direct_dest", teleporter_spots[(i + 1) % teleporter_spots.size()]["pos"])
 					player.global_position = dest + Vector2(0, FLOOR_VISUAL_OFFSET)
 					player.velocity = Vector2.ZERO
 					_play_sfx("key_pickup", -4.0)
-					_flash_status("TELEPORTED VIA RUNE!")
+					_flash_status("TELEPORTED.")
 					get_viewport().set_input_as_handled()
 					return
 	if boss_defeated and event is InputEventKey and event.pressed and not event.is_echo():
@@ -601,7 +677,18 @@ func _check_zone_triggers() -> void:
 
 	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
 		if player.global_position.distance_to(gate2_body.global_position) < 92.0:
-			_flash_status("SEALED — SHATTER THE RUSTED COLOSSUS.")
+			if has_colosseum_key:
+				gate2_opened = true
+				_open_gate(gate2_body, "COLOSSEUM GATE UNSEALED.")
+				_update_objective("DESCEND TO THE COLOSSEUM")
+			elif mini_boss_defeated:
+				_flash_status("LOCKED — FIND THE COLOSSEUM KEY BELOW")
+			else:
+				_flash_status("SEALED — SHATTER THE RUSTED COLOSSUS.")
+
+	if mini_boss_defeated and px >= 2190.0 and px <= 2345.0 and py >= 435.0 and py <= 520.0 and current_checkpoint != Vector2(2240.0, 476.0):
+		current_checkpoint = Vector2(2240.0, 476.0)
+		_flash_status("CHECKPOINT — ABYSS SHAFT.")
 
 	if not boss_defeated and px > 3160.0 and py > 760.0:
 		if not is_instance_valid(_colosseum_lock_gate):
@@ -716,6 +803,43 @@ func _connect_gameplay() -> void:
 	var crypt_skel := get_node_or_null("PLACEHOLDERS/Mob_CryptSkeleton")
 	if crypt_skel and crypt_skel.has_signal("windup_started"):
 		crypt_skel.windup_started.connect(_on_crypt_skeleton_windup)
+	_spawn_phase45_enemies()
+
+func _spawn_phase45_enemies() -> void:
+	# 3 Upper Sky Ramparts guards along the Belfry Summit -> Gate 1 route
+	_spawn_runtime_enemy("Mob_UpperSkeleton", "gothic_skeleton", "RAMPART SKELETON", Vector2(1648.0, 241.0), 85.0, 40.0, 56.0, 15.0)
+	_spawn_runtime_enemy("Mob_SkyPyromancer", "wizard", "SKY PYROMANCER", Vector2(2016.0, 245.0), 95.0, 32.0, 42.0, 16.0)
+	_spawn_runtime_enemy("Mob_Gate1Knight", "hooded_knight", "GATE WARDEN", Vector2(2124.0, 246.0), 115.0, 24.0, 62.0, 16.0)
+	# 3 Downward Key 2 Gauntlet enemies below East Keep
+	_spawn_runtime_enemy("Mob_AbyssGhoul", "burning_ghoul", "ABYSS GHOUL", Vector2(2288.0, 912.0), 100.0, 32.0, 62.0, 16.0)
+	_spawn_runtime_enemy("Mob_AbyssHound", "hell_hound", "PIT HOUND", Vector2(1912.0, 915.0), 95.0, 22.0, 74.0, 24.0)
+	_spawn_runtime_enemy("Mob_AbyssKnight", "hooded_knight", "KEY KEEPER", Vector2(1672.0, 918.0), 120.0, 14.0, 62.0, 16.0)
+
+func _spawn_runtime_enemy(node_name: String, e_type: String, e_name: String, pos: Vector2, hp: float, patrol: float, speed: float, radius: float) -> void:
+	var host := get_node_or_null("PLACEHOLDERS")
+	if host == null or host.get_node_or_null(node_name):
+		return
+	var enemy := Area2D.new()
+	enemy.name = node_name
+	enemy.set_script(EnemyScript)
+	enemy.position = pos
+	enemy.collision_layer = 0
+	enemy.collision_mask = 4
+	enemy.set("enemy_name", e_name)
+	enemy.set("enemy_type", e_type)
+	enemy.set("max_health", hp)
+	enemy.set("patrol_range", patrol)
+	enemy.set("move_speed", speed)
+	enemy.set("hit_radius", radius)
+	var cs := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(26.0, 34.0)
+	cs.shape = rect
+	enemy.add_child(cs)
+	host.add_child(enemy)
+	if player and player.has_method("on_enemy_killed") and enemy.has_signal("defeated"):
+		var killed := Callable(player, "on_enemy_killed").unbind(1)
+		enemy.connect("defeated", killed)
 
 	if key_area:
 		key_area.body_entered.connect(_on_key_body_entered)
@@ -785,10 +909,38 @@ func _on_mini_boss_defeated(_node: Node) -> void:
 	mini_boss_defeated = true
 	_release_lock_gate(_keep_lock_gate)
 	_keep_lock_gate = null
-	if not gate2_opened and gate2_body and is_instance_valid(gate2_body):
-		gate2_opened = true
-		_open_gate(gate2_body, "THE COLOSSUS FALLS. COLOSSEUM UNSEALED.")
-	_update_objective("DESCEND TO THE COLOSSEUM")
+	_smash_keep_hatch()
+	_flash_status("HATCH SHATTERED — DESCEND FOR THE COLOSSEUM KEY!")
+	_update_objective("DESCEND THE ABYSS SHAFT FOR THE COLOSSEUM KEY")
+
+func _smash_keep_hatch() -> void:
+	if keep_hatch_opened:
+		return
+	keep_hatch_opened = true
+	_play_sfx("gate", -2.0)
+	if player and is_instance_valid(player) and player.has_method("trigger_camera_shake"):
+		player.call("trigger_camera_shake", 7.5, 0.25)
+	if keep_floor_hatch and is_instance_valid(keep_floor_hatch):
+		var col := keep_floor_hatch.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if col:
+			col.set_deferred("disabled", true)
+		var tw := keep_floor_hatch.create_tween()
+		tw.tween_property(keep_floor_hatch, "position:y", keep_floor_hatch.position.y + 18.0, 0.22)
+		tw.parallel().tween_property(keep_floor_hatch, "modulate:a", 0.0, 0.22)
+		tw.finished.connect(keep_floor_hatch.queue_free)
+
+func _on_colosseum_key_body_entered(body: Node) -> void:
+	if has_colosseum_key or not body or not body.is_in_group("player"):
+		return
+	has_colosseum_key = true
+	_play_sfx("key_pickup", -3.0)
+	_flash_status("COLOSSEUM KEY ACQUIRED — UNLOCK THE FINAL GATE!")
+	_update_objective("UNLOCK THE COLOSSEUM GATE")
+	if colosseum_key_area and is_instance_valid(colosseum_key_area):
+		var tw := create_tween()
+		tw.tween_property(colosseum_key_area, "scale", Vector2(1.5, 1.5), 0.18)
+		tw.parallel().tween_property(colosseum_key_area, "modulate:a", 0.0, 0.18)
+		tw.finished.connect(colosseum_key_area.queue_free)
 
 func _on_crypt_skeleton_windup(enemy: Node2D) -> void:
 	if _parry_assist_used or not player or not is_instance_valid(player) or player.get("is_dead") or not is_instance_valid(enemy):
@@ -944,25 +1096,14 @@ func _build_parkour_gauntlet_nodes() -> void:
 	gauntlet.z_index = 2
 	add_child(gauntlet)
 
-	# World-space wall-hang / wall-jump hint at bottom of Belfry chimney
-	var hint := Label.new()
-	hint.name = "BelfryWallHint"
-	hint.text = "HOLD INTO WALL TO CLING + [SPACE] WALL JUMP"
-	hint.position = Vector2(1386.0, 886.0)
-	hint.scale = Vector2(0.45, 0.45)
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.95, 0.88, 0.72, 0.92))
-	hint.add_theme_color_override("font_shadow_color", Color(0.06, 0.03, 0.08, 0.95))
-	hint.add_theme_constant_override("shadow_offset_x", 1)
-	hint.add_theme_constant_override("shadow_offset_y", 1)
-	gauntlet.add_child(hint)
-
-	# Alternating wall spike patches inside Belfry chimney & 2 chasm spike beds heading to Royal Vault
+	# Alternating wall spike patches inside Belfry chimney & Abyss shaft + 2 chasm spike beds
 	for sp_def in [
 		{"name": "BelfryWallSpikeLeft", "pos": Vector2(1414.0, 704.0), "rot": PI * 0.5, "w": 48.0},
 		{"name": "BelfryWallSpikeRight", "pos": Vector2(1514.0, 448.0), "rot": -PI * 0.5, "w": 48.0},
 		{"name": "ChasmSpikesLeft", "pos": Vector2(904.0, 352.0), "rot": 0.0, "w": 208.0},
 		{"name": "ChasmSpikesRight", "pos": Vector2(1168.0, 352.0), "rot": 0.0, "w": 256.0},
+		{"name": "AbyssWallSpikeRight", "pos": Vector2(2330.0, 540.0), "rot": -PI * 0.5, "w": 48.0},
+		{"name": "AbyssWallSpikeLeft", "pos": Vector2(2214.0, 660.0), "rot": PI * 0.5, "w": 48.0},
 	]:
 		var area := Area2D.new()
 		area.name = sp_def["name"]
@@ -983,13 +1124,74 @@ func _build_parkour_gauntlet_nodes() -> void:
 			area.body_entered.connect(_on_spike_body_entered)
 		gauntlet.add_child(area)
 
-	# Two gothic stonework moving platforms bridging the Royal Vault chasm around the center wall-hang pillar
+	# Three gothic stonework moving platforms: 2 bridging Royal Vault chasm + 1 over Abyss Pit 2
 	gauntlet.add_child(_make_gothic_moving_platform(
 		"Placeholder_MovingBlock", Vector2(1232.0, 270.0), Vector2(-148.0, 0.0), 55.0, 0.45, 3
 	))
 	gauntlet.add_child(_make_gothic_moving_platform(
 		"VaultLiftPlatform", Vector2(966.0, 276.0), Vector2(-146.0, -14.0), 56.0, 0.55, 3
 	))
+	gauntlet.add_child(_make_gothic_moving_platform(
+		"AbyssTrenchPlatform", Vector2(2112.0, 904.0), Vector2(-128.0, 0.0), 58.0, 0.4, 3
+	))
+
+	# Sealed iron floor hatch blocking the Abyss Shaft on the left side of East Keep until Rusted Colossus falls
+	if not keep_hatch_opened:
+		keep_floor_hatch = StaticBody2D.new()
+		keep_floor_hatch.name = "KeepFloorHatch"
+		keep_floor_hatch.position = Vector2(2272.0, 428.0)
+		keep_floor_hatch.collision_layer = 1
+		keep_floor_hatch.collision_mask = 0
+		keep_floor_hatch.z_index = 2
+		var hcs := CollisionShape2D.new()
+		hcs.name = "CollisionShape2D"
+		var hrect := RectangleShape2D.new()
+		hrect.size = Vector2(128.0, 12.0)
+		hcs.shape = hrect
+		keep_floor_hatch.add_child(hcs)
+		var frame := ColorRect.new()
+		frame.color = Color(0.14, 0.11, 0.13, 1.0)
+		frame.position = Vector2(-64.0, -5.0)
+		frame.size = Vector2(128.0, 10.0)
+		keep_floor_hatch.add_child(frame)
+		var rim := ColorRect.new()
+		rim.color = Color(0.50, 0.30, 0.18, 1.0)
+		rim.position = Vector2(-64.0, -5.0)
+		rim.size = Vector2(128.0, 2.0)
+		keep_floor_hatch.add_child(rim)
+		for bx in range(-56, 60, 16):
+			var bar := ColorRect.new()
+			bar.color = Color(0.32, 0.24, 0.24, 1.0)
+			bar.position = Vector2(float(bx), -3.0)
+			bar.size = Vector2(4.0, 8.0)
+			keep_floor_hatch.add_child(bar)
+		gauntlet.add_child(keep_floor_hatch)
+
+	# Key 2 (Colosseum Key) at the end of the Abyss Gauntlet
+	if not has_colosseum_key:
+		colosseum_key_area = Area2D.new()
+		colosseum_key_area.name = "ColosseumKeyArea"
+		colosseum_key_area.position = Vector2(1656.0, 902.0)
+		colosseum_key_area.collision_layer = 0
+		colosseum_key_area.collision_mask = 4
+		colosseum_key_area.z_index = 4
+		var kcs := CollisionShape2D.new()
+		var krect := RectangleShape2D.new()
+		krect.size = Vector2(28.0, 28.0)
+		kcs.shape = krect
+		colosseum_key_area.add_child(kcs)
+		if ResourceLoader.exists(RV_SPRITES + "sp_key.png"):
+			var cks := AnimatedSprite2D.new()
+			cks.name = "KeySprite"
+			cks.sprite_frames = _make_strip_frames("spin", RV_SPRITES + "sp_key.png", 18, 12.0, true)
+			cks.scale = Vector2(1.5, 1.5)
+			cks.modulate = Color(1.4, 0.42, 0.30, 1.0)
+			cks.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			cks.play("spin")
+			colosseum_key_area.add_child(cks)
+		if not Engine.is_editor_hint():
+			colosseum_key_area.body_entered.connect(_on_colosseum_key_body_entered)
+		gauntlet.add_child(colosseum_key_area)
 
 func _make_gothic_moving_platform(plat_name: String, start_pos: Vector2, offset: Vector2, speed: float, pause_sec: float, tile_w: int) -> AnimatableBody2D:
 	var body := AnimatableBody2D.new()
@@ -1164,10 +1366,10 @@ func _build_world_tiles() -> void:
 	_place_platform(46, 45, 16)        # Upper-left rafters (+5 from mid lane)
 	_place_platform(68, 45, 12)        # Upper-right rafters (+5 from mid lane)
 
-	# ZONE 3: Twin-Wall Belfry Chimney (x=81..102 — 112px shaft requiring wall-hang & wall-jumps)
+	# ZONE 3: Twin-Wall Belfry Chimney (x=81..100 — 112px shaft requiring wall-hang & wall-jumps, right ground sealed!)
 	_fill_solid_box(81, 18, 87, 48)   # Thick left chimney wall (inner face x=1408, open bottom y=49..57)
-	_fill_solid_box(95, 18, 102, 49)  # Thick right chimney wall (inner face x=1520, open bottom y=50..57)
-	_fill_solid_box(81, 58, 102, 65)  # Shaft floor
+	_fill_solid_box(95, 18, 100, 57)  # Sealed ground-floor bypass between Belfry & Key 2 Alcove!
+	_fill_solid_box(81, 58, 100, 65)  # Shaft floor
 	_place_platform(88, 53, 3)        # Low launch step onto chimney walls
 	_place_platform(89, 36, 4)        # Mid-chimney breather ledge
 	_fill_solid_box(81, 16, 87, 17)   # Belfry summit west landing (y=16 -> 264 px surface)
@@ -1190,24 +1392,20 @@ func _build_world_tiles() -> void:
 	_fill_solid_box(133, 16, 145, 20) # Gate 1 floor & Keep entry (roomy 5-tile climb headroom below!)
 	_fill_solid_box(103, 22, 133, 41) # Thick stone ceiling separating Upper Bridges from Spike Gauntlet below!
 
-	# ZONE 5: Lower Sunken Spike Gauntlet (x=103..146)
-	_fill_solid_box(103, 58, 105, 65)
+	# ZONE 5: Lower Sunken Spike Gauntlet & Abyss Shaft (x=101..145)
+	_fill_solid_box(101, 58, 105, 65) # West Key 2 Alcove floor (1616..1696 px)
 	_fill_solid_box(106, 62, 116, 65) # Spike Pit 1 floor (11 tiles = 176 px, x=1696..1872, center 1784)
 	_fill_solid_box(117, 58, 121, 65) # Safe mid island (x=1872..1952, center 1912)
 	_fill_solid_box(122, 62, 134, 65) # Spike Pit 2 floor (13 tiles = 208 px, x=1952..2160, center 2056)
-	_fill_solid_box(135, 58, 146, 65) # East ascent base
+	_fill_solid_box(135, 58, 146, 65) # East Abyss descent landing base
 	_place_platform(107, 55, 4)
 	_place_platform(112, 53, 4)
-	_place_platform(124, 55, 4)
-	_place_platform(130, 53, 4)
-	# Stepped 4-tile climb up to East Keep (x=134..145 — every single step comfortably single-jumpable!)
-	_place_platform(139, 54, 5)
-	_place_platform(134, 50, 5)
-	_place_platform(139, 46, 5)
-	_place_platform(134, 42, 5)
-	_place_platform(139, 38, 5)
-	_place_platform(134, 34, 5)
-	_place_platform(139, 30, 5)
+	# Abyss Descent Shaft (x=138..145, 128px wide, sealed at East Keep top until KeepFloorHatch shatters!)
+	_fill_solid_box(134, 21, 137, 50)
+	_place_platform(138, 30, 4)
+	_place_platform(142, 37, 4)
+	_place_platform(138, 44, 4)
+	_place_platform(142, 51, 4)
 
 	# ZONE 6: East Keep — Mini-Boss Sanctum (x=146..190, floor y=26 -> 424 px surface, ceil y=8 -> 128 px)
 	_fill_solid_box(146, 26, 190, 65) # Sanctum solid floor

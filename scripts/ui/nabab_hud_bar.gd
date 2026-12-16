@@ -94,15 +94,30 @@ func _ready() -> void:
 	_rokto_fill_rect.size = Vector2(0.0, 4.0)
 	_rokto_bg_rect.add_child(_rokto_fill_rect)
 
+	var hint_box := PanelContainer.new()
+	hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_box.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	hint_box.position = Vector2(2.0, bar_h + 8.0)
+	var hint_sb := StyleBoxFlat.new()
+	hint_sb.bg_color = Color(0.06, 0.05, 0.09, 0.85)
+	hint_sb.border_color = Color(0.54, 0.41, 0.27, 0.85)
+	hint_sb.set_border_width_all(1)
+	hint_sb.set_corner_radius_all(2)
+	hint_sb.content_margin_left = 6.0
+	hint_sb.content_margin_right = 6.0
+	hint_sb.content_margin_top = 2.0
+	hint_sb.content_margin_bottom = 2.0
+	hint_box.add_theme_stylebox_override("panel", hint_sb)
+	add_child(hint_box)
+
 	_hint_label = Label.new()
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_label.position = Vector2(2.0, bar_h + 8.0)
+	_hint_label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_hint_label.add_theme_font_size_override("font_size", 11)
 	_hint_label.add_theme_color_override("font_color", Color(0.92, 0.84, 0.78, 0.92))
-	_hint_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.02, 0.04, 0.95))
-	_hint_label.add_theme_constant_override("shadow_offset_x", 1)
-	_hint_label.add_theme_constant_override("shadow_offset_y", 1)
-	add_child(_hint_label)
+	_hint_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	_hint_label.add_theme_constant_override("outline_size", 1)
+	hint_box.add_child(_hint_label)
 
 	_refresh_visuals()
 
