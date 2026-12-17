@@ -58,9 +58,9 @@ func _ready() -> void:
 	match enemy_type:
 		"mecha_golem":
 			enemy_name = "THE RUSTED COLOSSUS"
-			max_health = 420.0
+			max_health = 700.0
 		"undead_executioner":
-			max_health = 680.0
+			max_health = 1050.0
 	current_health = max_health
 	if is_main_boss:
 		add_to_group("boss")
@@ -178,6 +178,7 @@ func _setup_visuals() -> void:
 			_add_grid_anim(sf, "telegraph", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 8, 12.0, true, 1)
 			_add_grid_anim(sf, "attack", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 9, 14.0, false, 6)
 			_add_grid_anim(sf, "shoot", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 8, 14.0, false, 1)
+			_add_grid_anim(sf, "death", GOLEM_DIR + "PNG sheet/Character_sheet.png", 10, 10, 14, 10.0, false, 7)
 			anim_sprite.scale = Vector2(1.18, 1.18)
 			anim_sprite.position = Vector2(0, -10)
 			hit_radius = 26.0
@@ -297,6 +298,12 @@ var _phase2_teleport_triggered := false
 var _plunge_target_x := 0.0
 var _vy: float = 0.0
 var _is_airborne: bool = false
+var _death_slowmo_active: bool = false
+
+func _exit_tree() -> void:
+	if _death_slowmo_active:
+		_death_slowmo_active = false
+		Engine.time_scale = 1.0
 
 func set_arena_perches(perches: Array[Vector2], ground_y: float) -> void:
 	arena_perches = perches.duplicate()
@@ -1048,7 +1055,9 @@ func _show_crit() -> void:
 func take_damage(amount: float = 22.0, from_reflected: bool = false) -> void:
 	if is_dead or not active:
 		return
-	if is_staggered:
+	if from_reflected and enemy_type in ["mecha_golem", "undead_executioner"]:
+		amount = 32.0 if enemy_type == "mecha_golem" else 36.0
+	elif is_staggered:
 		amount *= 1.75
 		is_staggered = false
 		_restore_tint()
@@ -1110,8 +1119,13 @@ func _die() -> void:
 	_clear_encounter_spawns()
 	set_deferred("monitoring", false)
 	set_deferred("monitorable", false)
+	if hp_bar_bg:
+		hp_bar_bg.visible = false
 	_restore_tint()
 	queue_redraw()
+	if enemy_type in ["mecha_golem", "undead_executioner"]:
+		_run_boss_slow_death()
+		return
 	if is_main_boss:
 		var sfx := get_node_or_null("/root/SfxSynth")
 		if sfx and sfx.has_method("play"):
@@ -1126,6 +1140,57 @@ func _die() -> void:
 	tw.parallel().tween_property(self, "modulate:a", 0.0, 0.25)
 	tw.finished.connect(queue_free)
 
+func _run_boss_slow_death() -> void:
+	get_tree().call_group("level_controller", "on_boss_death_started")
+	_death_slowmo_active = true
+	Engine.time_scale = 0.25
+	var pl := get_tree().get_first_node_in_group("player")
+	if is_instance_valid(pl) and pl.has_method("trigger_camera_shake"):
+		pl.call("trigger_camera_shake", 11.0, 0.65)
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		sfx.play("boss_roar_colossus" if enemy_type == "mecha_golem" else "boss_roar_executioner", -1.5)
+		sfx.play("boss_defeat", -2.5)
+	_spawn_teleport_sparks(global_position)
+	await get_tree().create_timer(0.35, true, false, true).timeout
+	if _death_slowmo_active:
+		_death_slowmo_active = false
+		Engine.time_scale = 1.0
+	if not is_inside_tree():
+		return
+	if anim_sprite and anim_sprite.sprite_frames.has_animation("death"):
+		anim_sprite.speed_scale = 0.42
+		anim_sprite.play("death")
+		get_tree().create_timer(0.65, true, false, true).timeout.connect(func():
+			if is_instance_valid(self) and is_inside_tree():
+				_spawn_teleport_sparks(global_position)
+		)
+		await anim_sprite.animation_finished
+	else:
+		for step in range(8):
+			if not is_inside_tree():
+				return
+			position.x += (-3.0 if step % 2 == 0 else 3.0)
+			if anim_sprite:
+				anim_sprite.modulate = Color(2.4, 1.4, 0.6) if step % 2 == 0 else _base_tint()
+			if step % 3 == 0:
+				_spawn_teleport_sparks(global_position)
+			await get_tree().create_timer(0.24, true, false, true).timeout
+	if not is_inside_tree():
+		return
+	_spawn_teleport_sparks(global_position)
+	await get_tree().create_timer(1.1, true, false, true).timeout
+	if not is_inside_tree():
+		return
+	var fade := create_tween()
+	fade.tween_property(self, "modulate:a", 0.0, 0.45)
+	await fade.finished
+	if not is_inside_tree():
+		return
+	get_tree().call_group("level_controller", "on_boss_death_finished")
+	emit_signal("defeated", self)
+	queue_free()
+
 
 class ParryProjectile extends Area2D:
 	const HIT_RADIUS := 18.0
@@ -1137,6 +1202,7 @@ class ParryProjectile extends Area2D:
 	var reflected := false
 	var is_scythe_wave := false
 	var lifetime := 3.0
+	var _slowmo_notified := false
 
 	func _ready() -> void:
 		collision_layer = 0
@@ -1205,6 +1271,10 @@ class ParryProjectile extends Area2D:
 		var closest := Geometry2D.get_closest_point_to_segment(center, global_position, next_position)
 		var radius := maxf(HIT_RADIUS, float(caster.get("hit_radius"))) if reflected else HIT_RADIUS
 		global_position = next_position
+		if not reflected and not _slowmo_notified and is_instance_valid(target):
+			if global_position.distance_to(center) <= 95.0:
+				_slowmo_notified = true
+				get_tree().call_group("level_controller", "on_parryable_projectile_near", caster)
 		if closest.distance_squared_to(center) > radius * radius:
 			return
 		if reflected:

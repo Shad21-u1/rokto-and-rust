@@ -127,6 +127,15 @@ func _build_sfx_bank() -> void:
 		_bell(0.92, [78.0, 125.0, 181.0, 306.0, 486.0], [0.35, 0.21, 0.13, 0.09, 0.07],
 			[3.8, 4.7, 6.3, 8.2, 11.0], 0.009),
 	]), "boss_defeat")
+	_register_cue("boss_roar_colossus", func(): return _mix([
+		_thump(72.0, 26.0, 0.95, 0.78, 0.24),
+		_band_noise(0.95, Vector2(75, 620), Vector2(45, 290), 0.62, 0.08, 1.8, 22.0),
+		_bell(0.92, [64.0, 96.0, 148.0], [0.22, 0.16, 0.11], [2.4, 2.8, 3.6], 0.09, 0.0, 0.35),
+	]))
+	_register_cue("boss_roar_executioner", func(): return _mix([
+		_band_noise(1.0, Vector2(1450, 5200), Vector2(680, 2500), 0.58, 0.05, 1.9, 54.0),
+		_bell(1.0, [92.0, 130.0, 615.0, 922.0], [0.20, 0.16, 0.18, 0.12], [2.1, 2.5, 3.2, 4.0], 0.04, 0.015, 0.25),
+	]))
 	_register_cue("voice_overlord", _voice_tick.bind(110.0, Vector2(160, 970)))
 	_register_cue("voice_guard", _voice_tick.bind(153.0, Vector2(260, 1430)))
 	_register_cue("voice_nabab", _voice_tick.bind(132.0, Vector2(220, 1250)), "voice_narrator")

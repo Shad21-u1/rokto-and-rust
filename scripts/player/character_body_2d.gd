@@ -5,6 +5,10 @@ signal rokto_changed(current: float, max_val: float)
 signal berserk_state_changed(active: bool)
 signal player_died
 signal parry_succeeded
+signal jumped
+signal dashed
+signal sword_hit_landed
+signal player_damaged
 
 @onready var animated_sprite: AnimatedSprite2D = $AnimatedSprite2D
 
@@ -568,6 +572,9 @@ func _unhandled_input(event: InputEvent):
 			parry()
 			return
 
+func is_parrying() -> bool:
+	return current_state == State.PARRY
+
 func can_act() -> bool:
 	return current_state in [State.IDLE, State.WALK, State.SPRINT, State.JUMP, State.WALL_SLIDE] and not controls_locked and not is_dead
 
@@ -594,6 +601,7 @@ func jump():
 		return
 	change_state(State.JUMP)
 	velocity.y = JUMP_VELOCITY
+	jumped.emit()
 	_play_sfx("jump", -5.0)
 	_pulse_sprite_scale(Vector2(0.88, 1.14), 0.14)
 	if animated_sprite:
@@ -729,6 +737,7 @@ func dodge():
 		_execute_crimson_dash_slash(start_pos, end_pos)
 
 	change_state(State.DODGE)
+	dashed.emit()
 	is_dodging = true
 	dodge_timer = 0.22
 	is_invulnerable = true
@@ -996,6 +1005,7 @@ func check_sword_hit():
 				if b.has_method("take_damage") and ("active" not in b or b.active):
 					var is_critical: bool = "is_staggered" in b and b.is_staggered
 					b.take_damage((ATTACK_DAMAGE + bonus_attack_damage) * (1.5 if is_berserk else 1.0))
+					sword_hit_landed.emit()
 					add_rokto(15.0)
 					current_attack_damaged.append(b)
 					_play_sfx("crit_hit" if is_critical else "sword_hit", -3.0)
@@ -1100,6 +1110,7 @@ func take_damage(_amount = 1.0, from_pos = Vector2.ZERO, attacker: Node = null):
 	_play_sfx("hurt", -3.0)
 	current_health = max(0.0, current_health - 1.0)
 	emit_signal("health_changed", current_health, MAX_HEALTH)
+	player_damaged.emit()
 
 	var tween = create_tween()
 	modulate = Color(3.5, 0.2, 0.2, 1.0)

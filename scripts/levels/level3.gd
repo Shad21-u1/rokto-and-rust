@@ -68,6 +68,27 @@ var colosseum_key_area: Area2D = null
 var _parry_assist_used: bool = false
 var _parry_assist_active: bool = false
 var _first_parry_shown: bool = false
+var _tut_step: int = 0
+var _tut_panel: PanelContainer = null
+var _tut_row: HBoxContainer = null
+var _tut_mob: Node2D = null
+var _tut_jump_triggered: bool = false
+var _tut_hit_landed: bool = false
+var _tut_parry_done: bool = false
+var _tut_step3_shown: bool = false
+var _tut_dash_done: bool = false
+var _tut_overdrive_done: bool = false
+var _tut_last_injured: bool = false
+var _tut_belfry_hint: PanelContainer = null
+
+var _parry_slowmo_active: bool = false
+var _parry_slowmo_token: int = 0
+var _parry_slowmo_cd_mob_until: int = 0
+var _parry_slowmo_cd_boss_until: int = 0
+var _boss_death_slowmo: bool = false
+var _slowmo_vignette: ColorRect = null
+var _cam_zoom_tween: Tween = null
+var _target_cam_zoom: Vector2 = GAMEPLAY_ZOOM
 
 const GAMEPLAY_ZOOM := Vector2(4.2, 4.2)
 const RV_SPRITES := "res://assets/sprites/ruin_valley/"
@@ -128,6 +149,7 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 
+	add_to_group("level_controller")
 	print("[Level3] Initializing The Fallen Crown (Ravensfall) Act 1...")
 	if camera:
 		camera.zoom = GAMEPLAY_ZOOM
@@ -312,6 +334,21 @@ func _ensure_world_ui_layer() -> void:
 		world_ui_layer.follow_viewport_enabled = true
 		world_ui_layer.follow_viewport_scale = 1.0
 		add_child(world_ui_layer)
+	if _slowmo_vignette == null or not is_instance_valid(_slowmo_vignette):
+		var vig_layer := CanvasLayer.new()
+		vig_layer.name = "SlowMoVignetteLayer"
+		vig_layer.layer = 3
+		add_child(vig_layer)
+		_slowmo_vignette = ColorRect.new()
+		_slowmo_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_slowmo_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_slowmo_vignette.color = Color(0.28, 0.56, 0.92, 0.0)
+		vig_layer.add_child(_slowmo_vignette)
+
+func _exit_tree() -> void:
+	_clear_parry_slowmo()
+	_boss_death_slowmo = false
+	Engine.time_scale = 1.0
 
 func _make_clean_plaque_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -349,105 +386,180 @@ func _build_crypt_tutorial_plaques() -> void:
 			p.queue_free()
 	tutorial_plaques.clear()
 	_ensure_world_ui_layer()
+	_tut_belfry_hint = _make_plaque_panel()
+	_add_plaque_parts(_tut_belfry_hint.get_meta("row"), [
+		{"badge": "WALL", "label": "CLING +"},
+		{"key": "pxkw_spacebar.png", "label": "JUMP"},
+	])
+	world_ui_layer.add_child(_tut_belfry_hint)
+	_tut_belfry_hint.reset_size()
+	_tut_belfry_hint.position = Vector2(1464.0, 890.0) - Vector2(_tut_belfry_hint.size.x * _tut_belfry_hint.scale.x * 0.5, 0.0)
+
+	_tut_panel = _make_plaque_panel()
+	_tut_row = _tut_panel.get_meta("row")
+	world_ui_layer.add_child(_tut_panel)
+	tutorial_plaques.append(_tut_panel)
+	_render_tut_step(0)
+
+func _make_plaque_panel() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.z_index = 22
+	panel.scale = Vector2(0.25, 0.25)
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	panel.material = _unshaded_mat
+	panel.add_theme_stylebox_override("panel", _make_clean_plaque_style())
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	panel.add_child(row)
+	panel.set_meta("row", row)
+	return panel
+
+func _add_plaque_parts(row: HBoxContainer, parts: Array) -> void:
 	const WHITE_KEYS_DIR := "res://assets/sprites/ui/pixel_keys/Tiles White/"
-	var plaque_defs := [
-		{
-			"pos": Vector2(165.0, 876.0),
-			"fade": true,
-			"parts": [
-				{"key": "pxkw_a.png", "label": ""},
-				{"key": "pxkw_d.png", "label": "MOVE"},
-				{"sep": true},
-				{"key": "pxkw_spacebar.png", "label": "JUMP"},
-				{"sep": true},
-				{"key": "pxkw_shift.png", "label": "DASH"},
-			]
-		},
-		{
-			"pos": Vector2(325.0, 876.0),
-			"fade": true,
-			"parts": [
-				{"badge": "LMB", "label": "STRIKE"},
-				{"sep": true},
-				{"badge": "RMB", "label": "PARRY"},
-			]
-		},
-		{
-			"pos": Vector2(620.0, 876.0),
-			"fade": true,
-			"parts": [
-				{"key": "pxkw_q.png", "label": "MEND"},
-				{"sep": true},
-				{"key": "pxkw_t.png", "label": "OVERDRIVE"},
-			]
-		},
-		{
-			"pos": Vector2(1464.0, 890.0),
-			"fade": false,
-			"parts": [
-				{"badge": "WALL", "label": "CLING +"},
-				{"key": "pxkw_spacebar.png", "label": "JUMP"},
-			]
-		},
-	]
-	for pd in plaque_defs:
-		var panel := PanelContainer.new()
-		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.z_index = 20
-		panel.scale = Vector2(0.25, 0.25)
-		panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		panel.material = _unshaded_mat
-		panel.set_meta("fade_on_climb", bool(pd.get("fade", true)))
-		panel.add_theme_stylebox_override("panel", _make_clean_plaque_style())
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 8)
-		panel.add_child(row)
-		for item in pd["parts"]:
-			if item.has("sep"):
-				var dot := Label.new()
-				dot.text = " • "
-				dot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-				dot.material = _unshaded_mat
-				dot.add_theme_font_size_override("font_size", 28)
-				dot.add_theme_color_override("font_color", Color(0.72, 0.62, 0.50, 0.9))
-				row.add_child(dot)
-				continue
-			if item.has("key"):
-				var kpath: String = WHITE_KEYS_DIR + str(item["key"])
-				if ResourceLoader.exists(kpath):
-					var icon := TextureRect.new()
-					icon.custom_minimum_size = Vector2(36, 36)
-					icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-					icon.material = _unshaded_mat
-					icon.texture = load(kpath)
-					row.add_child(icon)
-			elif item.has("badge"):
-				var badge := Label.new()
-				badge.text = "[" + str(item["badge"]) + "]"
-				badge.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-				badge.material = _unshaded_mat
-				badge.add_theme_font_size_override("font_size", 28)
-				badge.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86, 1.0))
-				badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
-				badge.add_theme_constant_override("outline_size", 3)
-				row.add_child(badge)
-			var lbl_str: String = str(item.get("label", ""))
-			if lbl_str != "":
-				var lbl := Label.new()
-				lbl.text = lbl_str
-				lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-				lbl.material = _unshaded_mat
-				lbl.add_theme_font_size_override("font_size", 28)
-				lbl.add_theme_color_override("font_color", Color(0.94, 0.90, 0.84, 0.98))
-				lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
-				lbl.add_theme_constant_override("outline_size", 3)
-				row.add_child(lbl)
-		world_ui_layer.add_child(panel)
-		panel.reset_size()
-		panel.position = pd["pos"] - Vector2(panel.size.x * panel.scale.x * 0.5, 0.0)
-		tutorial_plaques.append(panel)
+	for c in row.get_children():
+		row.remove_child(c)
+		c.queue_free()
+	for item in parts:
+		if item.has("sep"):
+			var dot := Label.new()
+			dot.text = " • "
+			dot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			dot.material = _unshaded_mat
+			dot.add_theme_font_size_override("font_size", 28)
+			dot.add_theme_color_override("font_color", Color(0.72, 0.62, 0.50, 0.9))
+			row.add_child(dot)
+			continue
+		if item.has("key"):
+			var kpath: String = WHITE_KEYS_DIR + str(item["key"])
+			if ResourceLoader.exists(kpath):
+				var icon := TextureRect.new()
+				icon.custom_minimum_size = Vector2(36, 36)
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				icon.material = _unshaded_mat
+				icon.texture = load(kpath)
+				row.add_child(icon)
+		elif item.has("badge"):
+			var badge := Label.new()
+			badge.text = "[" + str(item["badge"]) + "]"
+			badge.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			badge.material = _unshaded_mat
+			badge.add_theme_font_size_override("font_size", 28)
+			badge.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86, 1.0))
+			badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+			badge.add_theme_constant_override("outline_size", 3)
+			row.add_child(badge)
+		var lbl_str: String = str(item.get("label", ""))
+		if lbl_str != "":
+			var lbl := Label.new()
+			lbl.text = lbl_str
+			lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			lbl.material = _unshaded_mat
+			lbl.add_theme_font_size_override("font_size", 28)
+			lbl.add_theme_color_override("font_color", Color(0.94, 0.90, 0.84, 0.98))
+			lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+			lbl.add_theme_constant_override("outline_size", 3)
+			row.add_child(lbl)
+
+func _render_tut_step(step: int) -> void:
+	if not is_instance_valid(_tut_panel) or not is_instance_valid(_tut_row):
+		return
+	var parts: Array = []
+	match step:
+		0:
+			parts = [{"key": "pxkw_a.png", "label": ""}, {"key": "pxkw_d.png", "label": "MOVE"}]
+		1:
+			parts = [{"key": "pxkw_spacebar.png", "label": "JUMP"}]
+		2:
+			parts = [{"badge": "LMB", "label": ""}, {"key": "pxkw_j.png", "label": "STRIKE"}]
+		3:
+			parts = [{"badge": "RMB", "label": ""}, {"key": "pxkw_e.png", "label": "PARRY THE FLASH!"}]
+		4:
+			parts = [{"key": "pxkw_shift.png", "label": "PHANTOM DASH"}]
+		5:
+			parts = [{"key": "pxkw_t.png", "label": "BLOOD OVERDRIVE  (100 ROKTO or 1 HP)"}]
+			if player and is_instance_valid(player) and "current_health" in player and "MAX_HEALTH" in player and float(player.current_health) < float(player.MAX_HEALTH):
+				parts.append({"sep": true})
+				parts.append({"key": "pxkw_q.png", "label": "MEND"})
+		_:
+			_tut_panel.visible = false
+			return
+	_add_plaque_parts(_tut_row, parts)
+	_tut_panel.reset_size()
+	_tut_panel.visible = (step != 3 or _tut_step3_shown)
+
+func _advance_tut_step(next_step: int) -> void:
+	if _tut_step >= next_step:
+		return
+	_tut_step = next_step
+	_play_sfx("menu_move", -8.0)
+	if _tut_step >= 6:
+		_finish_tutorial()
+		return
+	_render_tut_step(_tut_step)
+
+func _finish_tutorial() -> void:
+	_tut_step = 6
+	if is_instance_valid(_tut_panel) and _tut_panel.visible:
+		var tw := create_tween()
+		tw.set_ignore_time_scale(true)
+		tw.tween_property(_tut_panel, "modulate:a", 0.0, 0.3)
+		tw.finished.connect(func():
+			if is_instance_valid(_tut_panel):
+				_tut_panel.visible = false
+		)
+
+func _update_tutorial_state(_delta: float) -> void:
+	if _tut_step >= 6 or not is_instance_valid(_tut_panel):
+		return
+	if not player or not is_instance_valid(player) or player.get("is_dead"):
+		_tut_panel.visible = false
+		return
+	if player.global_position.y < 700.0:
+		_finish_tutorial()
+		return
+
+	var mob_alive: bool = is_instance_valid(_tut_mob) and not bool(_tut_mob.get("is_dead"))
+	match _tut_step:
+		0:
+			if absf(player.global_position.x - 96.0) >= 55.0:
+				_advance_tut_step(1)
+		1:
+			if _tut_jump_triggered or not player.is_on_floor():
+				_advance_tut_step(2)
+		2:
+			if not mob_alive:
+				_advance_tut_step(4)
+			elif _tut_hit_landed:
+				_advance_tut_step(3)
+		3:
+			if not mob_alive or _tut_parry_done:
+				_advance_tut_step(4)
+		4:
+			if _tut_dash_done:
+				_advance_tut_step(5)
+		5:
+			if _tut_overdrive_done:
+				_finish_tutorial()
+			elif "current_health" in player and "MAX_HEALTH" in player:
+				var inj: bool = float(player.current_health) < float(player.MAX_HEALTH)
+				if inj != _tut_last_injured:
+					_tut_last_injured = inj
+					_render_tut_step(5)
+
+	var should_show := _tut_step < 6
+	if _tut_step == 2:
+		should_show = mob_alive and player.global_position.distance_to(_tut_mob.global_position) <= 160.0
+	elif _tut_step == 3:
+		should_show = _tut_step3_shown and mob_alive
+	_tut_panel.visible = should_show
+	if should_show:
+		_tut_panel.modulate.a = 1.0
+		var desired_pos: Vector2 = player.global_position + Vector2(-_tut_panel.size.x * _tut_panel.scale.x * 0.5, -62.0)
+		desired_pos.x = maxf(14.0, desired_pos.x)
+		_tut_panel.position = desired_pos
 
 func _update_interact_prompt() -> void:
 	if not interact_prompt or not player or not is_instance_valid(player):
@@ -487,12 +599,7 @@ func _process(delta: float) -> void:
 
 	if player and is_instance_valid(player) and not player.get("is_dead"):
 		_check_zone_triggers()
-		var fade_out: bool = player.global_position.y < 700.0
-		for pl in tutorial_plaques:
-			if is_instance_valid(pl) and bool(pl.get_meta("fade_on_climb", true)):
-				var target_a := 0.0 if fade_out else 1.0
-				pl.modulate.a = move_toward(pl.modulate.a, target_a, delta * 2.5)
-				pl.visible = pl.modulate.a > 0.01
+		_update_tutorial_state(delta)
 
 	if boss_vbox and boss_vbox.visible and main_boss and is_instance_valid(main_boss):
 		var cur_hp: float = float(main_boss.get("current_health"))
@@ -661,12 +768,16 @@ func _check_zone_triggers() -> void:
 
 	_update_interact_prompt()
 
-	if not mini_boss_defeated and px > 2480.0 and py < 450.0 and mini_boss and is_instance_valid(mini_boss):
-		if not is_instance_valid(_keep_lock_gate):
-			_keep_lock_gate = _slam_lock_gate(Vector2(2428.0, 276.0), 296.0)
-		if not mini_boss_intro_done:
+	if not mini_boss_defeated and px > 2440.0 and py < 450.0 and mini_boss and is_instance_valid(mini_boss):
+		_set_camera_zoom(Vector2(3.55, 3.55), 0.7)
+		if not mini_boss_intro_done and _is_boss_in_camera_frame(mini_boss):
+			if not is_instance_valid(_keep_lock_gate):
+				_keep_lock_gate = _slam_lock_gate(Vector2(2428.0, 276.0), 296.0)
 			mini_boss_intro_done = true
 			mini_boss.set("active", false)
+			if player.has_method("trigger_camera_shake"):
+				player.call("trigger_camera_shake", 10.5, 0.6)
+			_play_sfx("boss_roar_colossus", -1.5)
 			_run_boss_dialogue([
 				{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Iron does not bend."},
 				{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Your blood ends here."}
@@ -690,11 +801,15 @@ func _check_zone_triggers() -> void:
 		current_checkpoint = Vector2(2240.0, 476.0)
 		_flash_status("CHECKPOINT — ABYSS SHAFT.")
 
-	if not boss_defeated and px > 3160.0 and py > 760.0:
-		if not is_instance_valid(_colosseum_lock_gate):
-			_colosseum_lock_gate = _slam_lock_gate(Vector2(3120.0, 756.0), 360.0)
-		if not boss_fight_started:
+	if not boss_defeated and px > 3140.0 and py > 760.0:
+		_set_camera_zoom(Vector2(3.05, 3.05), 0.8)
+		if not boss_fight_started and main_boss and is_instance_valid(main_boss) and _is_boss_in_camera_frame(main_boss):
+			if not is_instance_valid(_colosseum_lock_gate):
+				_colosseum_lock_gate = _slam_lock_gate(Vector2(3120.0, 756.0), 360.0)
 			boss_fight_started = true
+			if player.has_method("trigger_camera_shake"):
+				player.call("trigger_camera_shake", 10.5, 0.6)
+			_play_sfx("boss_roar_executioner", -1.5)
 			_crossfade_to_boss_music()
 			_run_boss_dialogue([
 				{"speaker": "UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Another traitor crawls from the crypt."},
@@ -710,6 +825,24 @@ func _check_zone_triggers() -> void:
 				_update_objective("FELL THE UNDEAD EXECUTIONER")
 				_flash_status("THE EXECUTIONER DRAWS STEEL.")
 			)
+
+func _is_boss_in_camera_frame(boss: Node2D) -> bool:
+	if not is_instance_valid(boss) or not is_instance_valid(camera):
+		return false
+	var vp := get_viewport().get_visible_rect().size / camera.zoom
+	var center := camera.get_screen_center_position()
+	var rect := Rect2(center - vp * 0.5, vp).grow(-32.0)
+	return rect.has_point(boss.global_position)
+
+func _set_camera_zoom(target_zoom: Vector2, duration: float = 0.65) -> void:
+	if not is_instance_valid(camera) or _target_cam_zoom.is_equal_approx(target_zoom):
+		return
+	_target_cam_zoom = target_zoom
+	if _cam_zoom_tween and _cam_zoom_tween.is_valid():
+		_cam_zoom_tween.kill()
+	_cam_zoom_tween = create_tween()
+	_cam_zoom_tween.set_ignore_time_scale(true)
+	_cam_zoom_tween.tween_property(camera, "zoom", target_zoom, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 var _berserk_tween: Tween = null
 var _keep_lock_gate: StaticBody2D = null
@@ -760,6 +893,8 @@ func _release_lock_gate(gate: StaticBody2D) -> void:
 	tw.finished.connect(gate.queue_free)
 
 func _on_player_berserk_changed(active: bool) -> void:
+	if active and _tut_step == 5:
+		_tut_overdrive_done = true
 	if nabab_hud_bar and nabab_hud_bar.has_method("set_berserk"):
 		nabab_hud_bar.call("set_berserk", active)
 	if not darkness_rect or not darkness_rect.material:
@@ -792,18 +927,62 @@ func _connect_gameplay() -> void:
 		for enemy in find_children("*", "Node", true, false):
 			if enemy.has_signal("defeated") and not enemy.is_connected("defeated", killed):
 				enemy.connect("defeated", killed)
+	for enemy in find_children("*", "Node", true, false):
+		if enemy.has_signal("windup_started") and not enemy.is_connected("windup_started", _on_any_enemy_windup):
+			enemy.connect("windup_started", _on_any_enemy_windup)
 	if player and player.has_signal("health_changed"):
 		player.health_changed.connect(_on_player_health_changed)
 	if player and player.has_signal("berserk_state_changed"):
 		player.berserk_state_changed.connect(_on_player_berserk_changed)
 	if player and player.has_signal("parry_succeeded"):
 		player.parry_succeeded.connect(_on_player_parry_succeeded)
+	if player and player.has_signal("player_damaged"):
+		player.player_damaged.connect(_clear_parry_slowmo)
+	if player and player.has_signal("jumped"):
+		player.jumped.connect(func(): _tut_jump_triggered = true)
+	if player and player.has_signal("sword_hit_landed"):
+		player.sword_hit_landed.connect(func(): _tut_hit_landed = true)
+	if player and player.has_signal("dashed"):
+		player.dashed.connect(func(): _tut_dash_done = true)
 	if player and player.has_signal("player_died"):
 		player.player_died.connect(_on_player_died)
-	var crypt_skel := get_node_or_null("PLACEHOLDERS/Mob_CryptSkeleton")
-	if crypt_skel and crypt_skel.has_signal("windup_started"):
-		crypt_skel.windup_started.connect(_on_crypt_skeleton_windup)
+
+	var crypt_skel := get_node_or_null("PLACEHOLDERS/Mob_CryptSkeleton") as Node2D
+	if crypt_skel:
+		_tut_mob = crypt_skel
+		_tut_mob.set("max_health", 80.0)
+		_tut_mob.set("current_health", 80.0)
+		_tut_mob.position = Vector2(340.0, 913.0)
+		_tut_mob.set("origin_pos", Vector2(340.0, 913.0))
+		_tut_mob.set("patrol_range", 42.0)
+
 	_spawn_phase45_enemies()
+
+	if key_area:
+		key_area.body_entered.connect(_on_key_body_entered)
+	if secret_chest:
+		secret_chest.body_entered.connect(_on_chest_body_entered)
+
+	for sp_name in ["Placeholder_Spikes_1", "Placeholder_CeilingSpikes", "Placeholder_Spikes_Trench"]:
+		var sp := get_node_or_null("PLACEHOLDERS/" + sp_name) as Area2D
+		if sp:
+			sp.add_to_group("hazards_spikes")
+			sp.body_entered.connect(_on_spike_body_entered)
+
+	if mini_boss:
+		mini_boss.set("active", false)
+		if mini_boss.has_signal("defeated"):
+			mini_boss.defeated.connect(_on_mini_boss_defeated)
+		if mini_boss.has_method("set_arena_perches"):
+			var keep_perches: Array[Vector2] = [Vector2(2536.0, 316.0), Vector2(2904.0, 316.0)]
+			mini_boss.call("set_arena_perches", keep_perches, 396.0)
+	if main_boss:
+		main_boss.set("active", false)
+		if main_boss.has_signal("defeated"):
+			main_boss.defeated.connect(_on_main_boss_defeated)
+		if main_boss.has_method("set_arena_perches"):
+			var colo_perches: Array[Vector2] = [Vector2(3248.0, 826.0), Vector2(3696.0, 826.0), Vector2(3472.0, 778.0)]
+			main_boss.call("set_arena_perches", colo_perches, 906.0)
 
 func _spawn_phase45_enemies() -> void:
 	# 3 Upper Sky Ramparts guards along the Belfry Summit -> Gate 1 route
@@ -840,30 +1019,8 @@ func _spawn_runtime_enemy(node_name: String, e_type: String, e_name: String, pos
 	if player and player.has_method("on_enemy_killed") and enemy.has_signal("defeated"):
 		var killed := Callable(player, "on_enemy_killed").unbind(1)
 		enemy.connect("defeated", killed)
-
-	if key_area:
-		key_area.body_entered.connect(_on_key_body_entered)
-	if secret_chest:
-		secret_chest.body_entered.connect(_on_chest_body_entered)
-
-	for sp_name in ["Placeholder_Spikes_1", "Placeholder_CeilingSpikes", "Placeholder_Spikes_Trench"]:
-		var sp := get_node_or_null("PLACEHOLDERS/" + sp_name) as Area2D
-		if sp:
-			sp.add_to_group("hazards_spikes")
-			sp.body_entered.connect(_on_spike_body_entered)
-
-	if mini_boss and mini_boss.has_signal("defeated"):
-		mini_boss.defeated.connect(_on_mini_boss_defeated)
-	if mini_boss and mini_boss.has_method("set_arena_perches"):
-		var keep_perches: Array[Vector2] = [Vector2(2536.0, 316.0), Vector2(2904.0, 316.0)]
-		mini_boss.call("set_arena_perches", keep_perches, 396.0)
-	if main_boss:
-		main_boss.set("active", false)
-		if main_boss.has_signal("defeated"):
-			main_boss.defeated.connect(_on_main_boss_defeated)
-		if main_boss.has_method("set_arena_perches"):
-			var colo_perches: Array[Vector2] = [Vector2(3248.0, 826.0), Vector2(3696.0, 826.0), Vector2(3472.0, 778.0)]
-			main_boss.call("set_arena_perches", colo_perches, 906.0)
+	if enemy.has_signal("windup_started"):
+		enemy.connect("windup_started", _on_any_enemy_windup)
 
 func _on_key_body_entered(body: Node) -> void:
 	if has_key or not body or not body.is_in_group("player"):
@@ -907,11 +1064,18 @@ func _on_spike_body_entered(body: Node) -> void:
 
 func _on_mini_boss_defeated(_node: Node) -> void:
 	mini_boss_defeated = true
+	_clear_parry_slowmo()
 	_release_lock_gate(_keep_lock_gate)
 	_keep_lock_gate = null
-	_smash_keep_hatch()
-	_flash_status("HATCH SHATTERED — DESCEND FOR THE COLOSSEUM KEY!")
-	_update_objective("DESCEND THE ABYSS SHAFT FOR THE COLOSSEUM KEY")
+	_set_camera_zoom(GAMEPLAY_ZOOM, 0.7)
+	_run_boss_dialogue([
+		{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "The furnace... goes cold..."},
+		{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Beneath this keep lies the second key. The Executioner awaits."}
+	], func():
+		_smash_keep_hatch()
+		_flash_status("HATCH SHATTERED — DESCEND FOR THE COLOSSEUM KEY!")
+		_update_objective("DESCEND THE ABYSS SHAFT FOR THE COLOSSEUM KEY")
+	)
 
 func _smash_keep_hatch() -> void:
 	if keep_hatch_opened:
@@ -942,38 +1106,87 @@ func _on_colosseum_key_body_entered(body: Node) -> void:
 		tw.parallel().tween_property(colosseum_key_area, "modulate:a", 0.0, 0.18)
 		tw.finished.connect(colosseum_key_area.queue_free)
 
-func _on_crypt_skeleton_windup(enemy: Node2D) -> void:
-	if _parry_assist_used or not player or not is_instance_valid(player) or player.get("is_dead") or not is_instance_valid(enemy):
+func _on_any_enemy_windup(enemy: Node2D) -> void:
+	if not is_instance_valid(enemy) or not player or not is_instance_valid(player) or player.get("is_dead"):
 		return
-	if player.global_position.distance_to(enemy.global_position) > 140.0:
+	var is_boss: bool = (enemy == mini_boss or enemy == main_boss or str(enemy.get("enemy_type")) in ["mecha_golem", "undead_executioner"])
+	var max_dist := 120.0 if is_boss else 110.0
+	if enemy == _tut_mob and _tut_step == 3:
+		if player.global_position.distance_to(enemy.global_position) <= 140.0:
+			_tut_step3_shown = true
+			_render_tut_step(3)
+			_trigger_parry_slowmo(false, true)
 		return
-	_parry_assist_used = true
-	_parry_assist_active = true
-	Engine.time_scale = 0.35
-	_flash_status("PARRY THE FLASH! [RMB]")
-	var timer := get_tree().create_timer(0.60, true, false, true)
-	timer.timeout.connect(func():
-		if _parry_assist_active:
-			_parry_assist_active = false
-			Engine.time_scale = 1.0
+	if player.global_position.distance_to(enemy.global_position) <= max_dist:
+		_trigger_parry_slowmo(is_boss, false)
+
+func on_parryable_projectile_near(caster: Node) -> void:
+	if not player or not is_instance_valid(player) or player.get("is_dead"):
+		return
+	var is_boss: bool = (caster == mini_boss or caster == main_boss or (is_instance_valid(caster) and str(caster.get("enemy_type")) in ["mecha_golem", "undead_executioner"]))
+	_trigger_parry_slowmo(is_boss, false)
+
+func _trigger_parry_slowmo(is_boss: bool, force_no_cd: bool = false) -> void:
+	if _boss_death_slowmo or not player or not is_instance_valid(player) or player.get("is_dead"):
+		return
+	if player.has_method("is_parrying") and player.call("is_parrying"):
+		return
+	var now := Time.get_ticks_msec()
+	if not force_no_cd:
+		if is_boss and now < _parry_slowmo_cd_boss_until:
+			return
+		if not is_boss and now < _parry_slowmo_cd_mob_until:
+			return
+		if is_boss:
+			_parry_slowmo_cd_boss_until = now + 2400
+		else:
+			_parry_slowmo_cd_mob_until = now + 2000
+	_parry_slowmo_token += 1
+	var tok := _parry_slowmo_token
+	_parry_slowmo_active = true
+	Engine.time_scale = 0.42
+	if is_instance_valid(_slowmo_vignette):
+		_slowmo_vignette.color.a = 0.18
+	get_tree().create_timer(0.38, true, false, true).timeout.connect(func():
+		if _parry_slowmo_active and _parry_slowmo_token == tok:
+			_clear_parry_slowmo()
 	)
 
-func _on_player_parry_succeeded() -> void:
-	if _parry_assist_active:
-		_parry_assist_active = false
+func _clear_parry_slowmo() -> void:
+	_parry_slowmo_token += 1
+	_parry_slowmo_active = false
+	if not _boss_death_slowmo and (not is_instance_valid(player) or player.get("_hitstop_timer") == null):
 		Engine.time_scale = 1.0
+	if is_instance_valid(_slowmo_vignette):
+		_slowmo_vignette.color.a = 0.0
+
+func on_boss_death_started() -> void:
+	_boss_death_slowmo = true
+	_clear_parry_slowmo()
+
+func on_boss_death_finished() -> void:
+	_boss_death_slowmo = false
+	Engine.time_scale = 1.0
+
+func _on_player_parry_succeeded() -> void:
+	_clear_parry_slowmo()
+	if _tut_step == 3:
+		_tut_parry_done = true
 	if not _first_parry_shown:
 		_first_parry_shown = true
 		_flash_status("SHATTERED! STRIKE FOR CRIT — [T] FOR BLOOD OVERDRIVE")
 
 func _on_main_boss_defeated(_node: Node) -> void:
 	boss_defeated = true
+	_clear_parry_slowmo()
 	_release_lock_gate(_colosseum_lock_gate)
 	_colosseum_lock_gate = null
 	if boss_vbox:
 		boss_vbox.visible = false
+	_set_camera_zoom(GAMEPLAY_ZOOM, 0.7)
 	_run_boss_dialogue([
-		{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "The Executioner falls. Beyond this spire, the Betrayer waits."}
+		{"speaker": "UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Impossible... rusted iron... shouldn't break..."},
+		{"speaker": "UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Go, traitor... the Spire will consume you anyway."}
 	], func():
 		var overlay := CanvasLayer.new()
 		overlay.layer = 100
@@ -986,8 +1199,10 @@ func _on_main_boss_defeated(_node: Node) -> void:
 	)
 
 func _on_player_died() -> void:
-	_parry_assist_active = false
+	_clear_parry_slowmo()
+	_boss_death_slowmo = false
 	Engine.time_scale = 1.0
+	_set_camera_zoom(GAMEPLAY_ZOOM, 0.55)
 	_flash_status("NABAB FELL.")
 	_release_lock_gate(_keep_lock_gate)
 	_keep_lock_gate = null
