@@ -825,13 +825,13 @@ func use_mech_arm():
 	var duration := 0.0
 	if rokto >= 100.0:
 		add_rokto(-100.0)
-		duration = 7.5
+		duration = 5.0
 	elif current_health > 1.0:
 		current_health -= 1.0
 		health_changed.emit(current_health, MAX_HEALTH)
 		_spawn_blood_burst_particles()
 		_pop_floating_label("BLOOD SACRIFICE!", Color(1.0, 0.16, 0.24))
-		duration = 6.5
+		duration = 5.0
 	else:
 		_pop_floating_label("NEED 100 ROKTO OR >1 HP", Color(0.90, 0.72, 0.76), 7)
 		return
@@ -851,6 +851,7 @@ func use_mech_arm():
 	_hitstop_timer = hs_timer
 	hs_timer.timeout.connect(func():
 		if _hitstop_timer == hs_timer:
+			_hitstop_timer = null
 			Engine.time_scale = 1.0
 	)
 

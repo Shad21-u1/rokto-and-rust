@@ -26,6 +26,8 @@ var _trail_ratio: float = 1.0
 var _rokto: float = 0.0
 var _max_rokto: float = 100.0
 var _is_berserk: bool = false
+var _berserk_remaining: float = 0.0
+var _berserk_duration: float = 5.0
 var _damage_flash: float = 0.0
 var _shake_timer: float = 0.0
 var _pulse_time: float = 0.0
@@ -155,7 +157,17 @@ func set_berserk(active: bool) -> void:
 	if _is_berserk == active:
 		return
 	_is_berserk = active
+	if _is_berserk:
+		_berserk_duration = 5.0
+		_berserk_remaining = 5.0
+	else:
+		_berserk_remaining = 0.0
 	_refresh_visuals()
+
+func set_berserk_time(remaining: float, max_dur: float = 5.0) -> void:
+	_berserk_duration = maxf(max_dur, 0.1)
+	_berserk_remaining = clampf(remaining, 0.0, maxf(_berserk_duration, remaining))
+	_berserk_duration = maxf(_berserk_duration, _berserk_remaining)
 
 func _process(delta: float) -> void:
 	_pulse_time += delta
@@ -198,13 +210,23 @@ func _process(delta: float) -> void:
 		else:
 			_hp_fill_rect.color = Color(0.84, 0.12, 0.16, 1.0)
 
-	if _rokto_fill_rect:
-		var r_ratio := clampf(_rokto / maxf(_max_rokto, 1.0), 0.0, 1.0)
-		if r_ratio >= 0.999 or _is_berserk:
+	if _rokto_fill_rect and _rokto_bg_rect:
+		if _is_berserk:
+			_berserk_remaining = maxf(0.0, _berserk_remaining - delta)
+			var b_ratio := clampf(_berserk_remaining / maxf(_berserk_duration, 0.01), 0.0, 1.0)
+			_rokto_fill_rect.size.x = _rokto_bg_rect.size.x * b_ratio
 			var rp := 0.5 + 0.5 * sin(_pulse_time * 8.0)
-			_rokto_fill_rect.color = Color(0.95, 0.24 + 0.54 * rp, 0.14 + 0.12 * rp, 1.0)
+			_rokto_fill_rect.color = Color(0.98, 0.28 + 0.52 * rp, 0.12 + 0.10 * rp, 1.0)
+			if _hint_label:
+				_hint_label.text = "BLOOD OVERDRIVE: %.1fs" % _berserk_remaining
 		else:
-			_rokto_fill_rect.color = Color(0.76, 0.10, 0.28, 1.0)
+			var r_ratio := clampf(_rokto / maxf(_max_rokto, 1.0), 0.0, 1.0)
+			_rokto_fill_rect.size.x = _rokto_bg_rect.size.x * r_ratio
+			if r_ratio >= 0.999:
+				var rp := 0.5 + 0.5 * sin(_pulse_time * 8.0)
+				_rokto_fill_rect.color = Color(0.95, 0.24 + 0.54 * rp, 0.14 + 0.12 * rp, 1.0)
+			else:
+				_rokto_fill_rect.color = Color(0.76, 0.10, 0.28, 1.0)
 
 func _apply_active_frame() -> void:
 	if not _bar_sprite:
@@ -220,12 +242,16 @@ func _refresh_visuals() -> void:
 		_hp_fill_rect.size.x = BAR_SLOT.size.x * _eff_scale.x * hp_ratio
 
 	if _rokto_fill_rect and _rokto_bg_rect:
-		var r_ratio := clampf(_rokto / maxf(_max_rokto, 1.0), 0.0, 1.0)
-		_rokto_fill_rect.size.x = _rokto_bg_rect.size.x * r_ratio
+		if _is_berserk:
+			var b_ratio := clampf(_berserk_remaining / maxf(_berserk_duration, 0.01), 0.0, 1.0)
+			_rokto_fill_rect.size.x = _rokto_bg_rect.size.x * b_ratio
+		else:
+			var r_ratio := clampf(_rokto / maxf(_max_rokto, 1.0), 0.0, 1.0)
+			_rokto_fill_rect.size.x = _rokto_bg_rect.size.x * r_ratio
 
 	if _hint_label:
 		if _is_berserk:
-			_hint_label.text = "BLOOD OVERDRIVE ACTIVE!"
+			_hint_label.text = "BLOOD OVERDRIVE: %.1fs" % _berserk_remaining
 			_hint_label.add_theme_color_override("font_color", Color(1.0, 0.42, 0.32, 1.0))
 		else:
 			var t_text := "T: BLOOD OVERDRIVE!" if _rokto >= 100.0 else ("T: SACRIFICE (1 HP)" if _current_hp > 1.0 else "T: NEED 100 ROKTO / >1 HP")

@@ -83,8 +83,10 @@ var _tut_belfry_hint: PanelContainer = null
 
 var _parry_slowmo_active: bool = false
 var _parry_slowmo_token: int = 0
+var _parry_slowmo_until_ms: int = 0
 var _parry_slowmo_cd_mob_until: int = 0
 var _parry_slowmo_cd_boss_until: int = 0
+var _tut_slowmo_cd_until: int = 0
 var _boss_death_slowmo: bool = false
 var _slowmo_vignette: ColorRect = null
 var _cam_zoom_tween: Tween = null
@@ -589,6 +591,8 @@ func _update_interact_prompt() -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	if _parry_slowmo_active and Time.get_ticks_msec() >= _parry_slowmo_until_ms:
+		_clear_parry_slowmo()
 	if spike_cooldown > 0.0:
 		spike_cooldown -= delta
 
@@ -601,6 +605,8 @@ func _process(delta: float) -> void:
 	if player and is_instance_valid(player) and not player.get("is_dead"):
 		_check_zone_triggers()
 		_update_tutorial_state(delta)
+		if nabab_hud_bar and player.get("is_berserk") and nabab_hud_bar.has_method("set_berserk_time"):
+			nabab_hud_bar.call("set_berserk_time", float(player.get("berserk_timer")), 5.0)
 
 	if boss_vbox and boss_vbox.visible and main_boss and is_instance_valid(main_boss):
 		var cur_hp: float = float(main_boss.get("current_health"))
@@ -898,6 +904,8 @@ func _release_lock_gate(gate: StaticBody2D) -> void:
 	tw.finished.connect(gate.queue_free)
 
 func _on_player_berserk_changed(active: bool) -> void:
+	if active:
+		_clear_parry_slowmo()
 	if active and _tut_step == 5:
 		_tut_overdrive_done = true
 	if nabab_hud_bar and nabab_hud_bar.has_method("set_berserk"):
@@ -1120,7 +1128,10 @@ func _on_any_enemy_windup(enemy: Node2D) -> void:
 		if player.global_position.distance_to(enemy.global_position) <= 140.0:
 			_tut_step3_shown = true
 			_render_tut_step(3)
-			_trigger_parry_slowmo(false, true)
+			var now := Time.get_ticks_msec()
+			if now >= _tut_slowmo_cd_until:
+				_tut_slowmo_cd_until = now + 1800
+				_trigger_parry_slowmo(false, true)
 		return
 	if player.global_position.distance_to(enemy.global_position) <= max_dist:
 		_trigger_parry_slowmo(is_boss, false)
@@ -1132,7 +1143,9 @@ func on_parryable_projectile_near(caster: Node) -> void:
 	_trigger_parry_slowmo(is_boss, false)
 
 func _trigger_parry_slowmo(is_boss: bool, force_no_cd: bool = false) -> void:
-	if _boss_death_slowmo or not player or not is_instance_valid(player) or player.get("is_dead"):
+	if _boss_death_slowmo or _parry_slowmo_active or not player or not is_instance_valid(player) or player.get("is_dead"):
+		return
+	if player.get("_hitstop_timer") != null:
 		return
 	if player.has_method("is_parrying") and player.call("is_parrying"):
 		return
@@ -1149,6 +1162,7 @@ func _trigger_parry_slowmo(is_boss: bool, force_no_cd: bool = false) -> void:
 	_parry_slowmo_token += 1
 	var tok := _parry_slowmo_token
 	_parry_slowmo_active = true
+	_parry_slowmo_until_ms = now + 380
 	Engine.time_scale = 0.42
 	if is_instance_valid(_slowmo_vignette):
 		_slowmo_vignette.color.a = 0.18

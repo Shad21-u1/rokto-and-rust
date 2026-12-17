@@ -1,6 +1,7 @@
 [gd_resource type="SpriteFrames" format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/player/nabab_v2_sheet.png" id="1_sheet"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/nabab_run_6f.png" id="2_run6f"]
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_0"]
 atlas = ExtResource("1_sheet")
@@ -322,6 +323,30 @@ region = Rect2(3088, 2702, 386, 386)
 atlas = ExtResource("1_sheet")
 region = Rect2(3474, 2702, 386, 386)
 
+[sub_resource type="AtlasTexture" id="AtlasTexture_run_0"]
+atlas = ExtResource("2_run6f")
+region = Rect2(0, 0, 386, 386)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_run_1"]
+atlas = ExtResource("2_run6f")
+region = Rect2(386, 0, 386, 386)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_run_2"]
+atlas = ExtResource("2_run6f")
+region = Rect2(772, 0, 386, 386)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_run_3"]
+atlas = ExtResource("2_run6f")
+region = Rect2(1158, 0, 386, 386)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_run_4"]
+atlas = ExtResource("2_run6f")
+region = Rect2(1544, 0, 386, 386)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_run_5"]
+atlas = ExtResource("2_run6f")
+region = Rect2(1930, 0, 386, 386)
+
 [resource]
 animations = [{
 "frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_0")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_1")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_2")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_3")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_4")}],
@@ -329,15 +354,15 @@ animations = [{
 "name": &"idle",
 "speed": 11.1111111111
 }, {
-"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_74")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_75")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_76")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_77")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_78")}],
+"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_run_0")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_1")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_2")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_3")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_4")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_5")}],
 "loop": true,
 "name": &"walk",
-"speed": 8.33333333333
+"speed": 7.5
 }, {
-"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_74")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_75")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_76")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_77")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_78")}],
+"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_run_0")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_1")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_2")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_3")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_4")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_5")}],
 "loop": true,
 "name": &"sprint",
-"speed": 10.4166666667
+"speed": 8.5
 }, {
 "frames": [{"duration": 0.892857142857, "texture": SubResource("AtlasTexture_26")}, {"duration": 1.07142857143, "texture": SubResource("AtlasTexture_27")}, {"duration": 1.07142857143, "texture": SubResource("AtlasTexture_28")}, {"duration": 1.07142857143, "texture": SubResource("AtlasTexture_29")}, {"duration": 0.892857142857, "texture": SubResource("AtlasTexture_30")}],
 "loop": false,
@@ -394,10 +419,10 @@ animations = [{
 "name": &"berserk_idle",
 "speed": 9.4623655914
 }, {
-"frames": [{"duration": 0.947368421053, "texture": SubResource("AtlasTexture_42")}, {"duration": 0.947368421053, "texture": SubResource("AtlasTexture_43")}, {"duration": 0.947368421053, "texture": SubResource("AtlasTexture_44")}, {"duration": 0.947368421053, "texture": SubResource("AtlasTexture_45")}, {"duration": 0.947368421053, "texture": SubResource("AtlasTexture_46")}, {"duration": 1.05263157895, "texture": SubResource("AtlasTexture_47")}, {"duration": 1.05263157895, "texture": SubResource("AtlasTexture_48")}, {"duration": 1.05263157895, "texture": SubResource("AtlasTexture_49")}, {"duration": 1.05263157895, "texture": SubResource("AtlasTexture_50")}, {"duration": 1.05263157895, "texture": SubResource("AtlasTexture_51")}],
+"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_run_0")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_1")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_2")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_3")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_4")}, {"duration": 1.0, "texture": SubResource("AtlasTexture_run_5")}],
 "loop": true,
 "name": &"berserk_move",
-"speed": 10.5263157895
+"speed": 9.5
 }, {
 "frames": [{"duration": 0.948275862069, "texture": SubResource("AtlasTexture_52")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_53")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_54")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_55")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_56")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_57")}, {"duration": 1.13793103448, "texture": SubResource("AtlasTexture_58")}, {"duration": 1.13793103448, "texture": SubResource("AtlasTexture_59")}, {"duration": 1.13793103448, "texture": SubResource("AtlasTexture_60")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_61")}, {"duration": 0.948275862069, "texture": SubResource("AtlasTexture_62")}],
 "loop": false,
