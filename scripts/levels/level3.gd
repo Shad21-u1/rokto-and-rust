@@ -142,6 +142,7 @@ const RECT_COL_SHAFT := Rect2(124, 135, 114, 35)
 const RECT_COL_BASE := Rect2(124, 170, 114, 20)
 
 func _ready() -> void:
+	_install_pause_menu.call_deferred()
 	_build_world_tiles()
 	_build_castle_props()
 	_build_animated_lights()
@@ -726,12 +727,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					_flash_status("TELEPORTED.")
 					get_viewport().set_input_as_handled()
 					return
-	if boss_defeated and event is InputEventKey and event.pressed and not event.is_echo():
-		if event.keycode == KEY_R:
-			get_tree().reload_current_scene()
-		elif event.keycode == KEY_ESCAPE and ResourceLoader.exists("res://scenes/ui/main_menu.tscn"):
-			get_viewport().set_input_as_handled()
-			get_tree().change_scene_to_file("res://scenes/ui/main_menu.tscn")
+
+func _install_pause_menu() -> void:
+	if Engine.is_editor_hint() or get_tree().current_scene != self:
+		return
+	var pause_menu := preload("res://scripts/ui/pause_menu.gd").new()
+	pause_menu.name = "PauseMenu"
+	add_child(pause_menu)
+	pause_menu.configure([bg_music, boss_music], darkness_rect, func(): return not boss_defeated)
 
 func _check_zone_triggers() -> void:
 	var px: float = player.global_position.x

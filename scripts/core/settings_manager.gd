@@ -3,11 +3,15 @@ extends Node
 const CONFIG_PATH = "user://settings.cfg"
 
 const DEFAULT_VOLUME := 85.0
+const LEVEL_MUSIC_BUS := &"LevelMusic"
 
 var master_volume: float = DEFAULT_VOLUME # 0% to 100%
 var _last_nonzero_volume: float = DEFAULT_VOLUME
 var resolution_index: int = 2   # Default 1920x1080
 var is_fullscreen: bool = false
+var vsync_enabled := true
+var music_enabled := true
+var lighting_bright := false
 var graphics_quality: String = "high" # "high", "normal", "low"
 
 const RESOLUTIONS = [
@@ -44,21 +48,57 @@ func load_settings():
 			_last_nonzero_volume = DEFAULT_VOLUME
 		resolution_index = cfg.get_value("display", "resolution_index", 2)
 		is_fullscreen = cfg.get_value("display", "is_fullscreen", false)
+		vsync_enabled = cfg.get_value("display", "vsync_enabled", true)
+		music_enabled = cfg.get_value("audio", "music_enabled", true)
+		lighting_bright = cfg.get_value("graphics", "lighting_bright", false)
 		graphics_quality = cfg.get_value("graphics", "graphics_quality", "high")
 
 func save_settings():
 	var cfg = ConfigFile.new()
 	cfg.set_value("audio", "master_volume", master_volume)
 	cfg.set_value("audio", "last_nonzero_volume", _last_nonzero_volume)
+	cfg.set_value("audio", "music_enabled", music_enabled)
 	cfg.set_value("display", "resolution_index", resolution_index)
 	cfg.set_value("display", "is_fullscreen", is_fullscreen)
+	cfg.set_value("display", "vsync_enabled", vsync_enabled)
 	cfg.set_value("graphics", "graphics_quality", graphics_quality)
+	cfg.set_value("graphics", "lighting_bright", lighting_bright)
 	cfg.save(CONFIG_PATH)
 
 func apply_all_settings():
 	apply_volume(master_volume)
 	apply_resolution(resolution_index, is_fullscreen)
+	_apply_vsync()
+	_apply_music()
 	apply_graphics_quality(graphics_quality)
+
+func set_vsync(enabled: bool) -> void:
+	vsync_enabled = enabled
+	_apply_vsync()
+	save_settings()
+
+func _apply_vsync() -> void:
+	DisplayServer.window_set_vsync_mode(
+		DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED
+	)
+
+func set_music_enabled(enabled: bool) -> void:
+	music_enabled = enabled
+	_apply_music()
+	save_settings()
+
+func _apply_music() -> void:
+	var bus_index := AudioServer.get_bus_index(LEVEL_MUSIC_BUS)
+	if bus_index < 0:
+		AudioServer.add_bus()
+		bus_index = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(bus_index, LEVEL_MUSIC_BUS)
+		AudioServer.set_bus_send(bus_index, &"Master")
+	AudioServer.set_bus_mute(bus_index, not music_enabled)
+
+func set_lighting_bright(enabled: bool) -> void:
+	lighting_bright = enabled
+	save_settings()
 
 # ================= AUDIO =================
 func toggle_sound() -> void:
