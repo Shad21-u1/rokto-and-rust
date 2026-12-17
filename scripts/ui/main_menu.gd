@@ -8,7 +8,7 @@ signal play_game
 @onready var backdrop = get_node_or_null("Backdrop")
 @onready var menu_music: AudioStreamPlayer = get_node_or_null("MainMenuMusic")
 
-const LOADING_DURATION: float = 1.8
+const LOADING_DURATION: float = 1.45
 
 var current_view: String = "main" # "main", "char_select", "options"
 
@@ -56,16 +56,12 @@ var loading_container: Control = null
 var loading_nobab_sprite: AnimatedSprite2D = null
 var loading_progress_bar: ProgressBar = null
 var loading_percent_label: Label = null
-var loading_subtitle: Label = null
 var loading_tip_label: Label = null
-var loading_runner_line: ColorRect = null
-var loading_dust_particles: CPUParticles2D = null
 
 var is_loading: bool = false
 var loading_progress: float = 0.0
 var loading_timer: float = 0.0
 var loading_callback: Callable = Callable()
-var loading_dots_timer: float = 0.0
 var loading_tips: Array = [
 	"STEEL PARRY [RMB]: Deflect strikes and fireballs to gain 40 Rokto.",
 	"BLOOD MEND [Q]: Spend 50 Rokto to restore 1 HP.",
@@ -119,24 +115,12 @@ func _process(delta: float):
 
 	if is_loading:
 		loading_timer += delta
-		var p_ratio = clampf(loading_timer / LOADING_DURATION, 0.0, 1.0)
-		var curved_p = ease(p_ratio, -1.5) * 100.0
-		loading_progress = clampf(curved_p, 0.0, 100.0)
-
+		loading_progress = clampf(loading_timer / LOADING_DURATION, 0.0, 1.0) * 100.0
 		if loading_progress_bar:
 			loading_progress_bar.value = loading_progress
 		if loading_percent_label:
-			loading_percent_label.text = str(int(loading_progress)) + " %"
-
-		loading_dots_timer += delta * 6.0
-		var dot_count = (int(loading_dots_timer) % 4) + 1
-		var dots = ""
-		for i in range(dot_count):
-			dots += " ."
-		if loading_subtitle:
-			loading_subtitle.text = "ENTERING RAVENSFALL" + dots
-
-		if loading_progress >= 100.0 and loading_timer >= LOADING_DURATION:
+			loading_percent_label.text = "%d%%" % int(loading_progress)
+		if loading_timer >= LOADING_DURATION:
 			finish_loading_sequence()
 		return
 
@@ -381,196 +365,158 @@ func build_loading_screen_view():
 	loading_container = Control.new()
 	loading_container.name = "LoadingScreen"
 	loading_container.set_anchors_preset(PRESET_FULL_RECT)
-	loading_container.visible = false
+	loading_container.hide()
 	loading_container.modulate.a = 0.0
 	loading_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(loading_container)
 
-	# 1. Dark Atmospheric Background
-	var bg = ColorRect.new()
-	bg.set_anchors_preset(PRESET_FULL_RECT)
-	bg.color = Color(0.015, 0.01, 0.03, 0.98)
-	loading_container.add_child(bg)
+	var backdrop_path := "res://assets/sprites/cinematics/intro_3_cathedral.png"
+	var backdrop_texture := load(backdrop_path) as Texture2D if ResourceLoader.exists(backdrop_path) else null
+	var base := ColorRect.new()
+	base.color = Color("09070D") if backdrop_texture else Color("14121A")
+	loading_container.add_child(base)
+	base.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
-	# Ambient embers inside loading screen
-	var load_embers = CPUParticles2D.new()
-	load_embers.position = Vector2(960, 1080)
-	load_embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	load_embers.emission_rect_extents = Vector2(980, 40)
-	load_embers.direction = Vector2(0, -1)
-	load_embers.spread = 35.0
-	load_embers.gravity = Vector2(0, -60)
-	load_embers.initial_velocity_min = 60.0
-	load_embers.initial_velocity_max = 140.0
-	load_embers.lifetime = 3.0
-	load_embers.amount = 45
-	load_embers.scale_amount_min = 2.0
-	load_embers.scale_amount_max = 4.0
-	load_embers.color = Color(1.0, 0.7, 0.25, 0.8)
-	loading_container.add_child(load_embers)
+	if backdrop_texture:
+		var cathedral := TextureRect.new()
+		cathedral.texture = backdrop_texture
+		cathedral.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cathedral.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		cathedral.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		cathedral.modulate = Color(0.28, 0.23, 0.32, 0.45)
+		loading_container.add_child(cathedral)
+		cathedral.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
-	# 2. Top Header: ENTERING THE ABYSS...
-	var header = Label.new()
-	header.text = "ENTERING THE ABYSS..."
-	if pop_font:
-		header.add_theme_font_override("font", pop_font)
-	header.add_theme_font_size_override("font_size", 38)
-	header.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45, 1.0))
-	header.add_theme_color_override("font_shadow_color", Color(0.65, 0.15, 0.1, 0.95))
-	header.add_theme_constant_override("shadow_offset_x", 3)
-	header.add_theme_constant_override("shadow_offset_y", 3)
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header.set_anchors_preset(PRESET_CENTER)
-	header.offset_left = -500
-	header.offset_top = -280
-	header.offset_right = 500
-	header.offset_bottom = -220
-	loading_container.add_child(header)
+	var vignette := ColorRect.new()
+	var vignette_shader := Shader.new()
+	vignette_shader.code = """
+shader_type canvas_item;
+void fragment() {
+	vec2 edge = abs(UV - vec2(0.5)) * 2.0;
+	float shade = max(smoothstep(0.40, 1.0, edge.y), smoothstep(0.55, 1.0, edge.x));
+	COLOR = vec4(0.018, 0.012, 0.024, mix(0.04, 0.73, shade));
+}
+"""
+	var vignette_material := ShaderMaterial.new()
+	vignette_material.shader = vignette_shader
+	vignette.material = vignette_material
+	loading_container.add_child(vignette)
+	vignette.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
-	# Subtitle: SYNCHRONIZING TIMELINE . . .
-	loading_subtitle = Label.new()
-	loading_subtitle.name = "LoadingSubtitle"
-	loading_subtitle.text = "SYNCHRONIZING TIMELINE . . ."
-	loading_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	loading_subtitle.set_anchors_preset(PRESET_CENTER)
-	loading_subtitle.offset_left = -400
-	loading_subtitle.offset_top = -220
-	loading_subtitle.offset_right = 400
-	loading_subtitle.offset_bottom = -190
-	loading_subtitle.add_theme_font_size_override("font_size", 16)
-	loading_subtitle.add_theme_color_override("font_color", Color(0.85, 0.78, 0.92, 0.85))
-	loading_container.add_child(loading_subtitle)
+	var embers := CPUParticles2D.new()
+	embers.amount = 22
+	embers.lifetime = 9.0
+	embers.preprocess = 9.0
+	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	embers.direction = Vector2.UP
+	embers.spread = 20.0
+	embers.gravity = Vector2(0, -5)
+	embers.initial_velocity_min = 14.0
+	embers.initial_velocity_max = 32.0
+	var ember_pixel := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	ember_pixel.fill(Color.WHITE)
+	embers.texture = ImageTexture.create_from_image(ember_pixel)
+	var ember_colors := Gradient.new()
+	ember_colors.colors = PackedColorArray([Color(0.66, 0.11, 0.17, 0), Color(0.70, 0.39, 0.22, 0.45), Color(0.66, 0.11, 0.17, 0)])
+	embers.color_ramp = ember_colors
+	loading_container.add_child(embers)
 
-	# 3. Center Stage: Running Nabab!
-	var stage = Control.new()
-	stage.name = "NababRunningStage"
-	stage.set_anchors_preset(PRESET_CENTER)
-	stage.custom_minimum_size = Vector2(700, 200)
-	stage.offset_left = -350
-	stage.offset_top = -140
-	stage.offset_right = 350
-	stage.offset_bottom = 60
-	loading_container.add_child(stage)
+	var centered := CenterContainer.new()
+	loading_container.add_child(centered)
+	centered.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var column := VBoxContainer.new()
+	column.name = "LoadingColumn"
+	column.add_theme_constant_override("separation", 22)
+	centered.add_child(column)
 
-	# Ground runner line
-	loading_runner_line = ColorRect.new()
-	loading_runner_line.custom_minimum_size = Vector2(650, 4)
-	loading_runner_line.set_anchors_preset(PRESET_CENTER)
-	loading_runner_line.offset_left = -325
-	loading_runner_line.offset_top = 70
-	loading_runner_line.offset_right = 325
-	loading_runner_line.offset_bottom = 74
-	loading_runner_line.color = Color(0.85, 0.65, 0.28, 0.9)
-	stage.add_child(loading_runner_line)
+	var make_label := func(copy: String, font_size: int, color: Color) -> Label:
+		var label := Label.new()
+		label.text = copy
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		label.add_theme_font_size_override("font_size", font_size)
+		label.add_theme_color_override("font_color", color)
+		return label
 
-	var runner_glow = ColorRect.new()
-	runner_glow.custom_minimum_size = Vector2(650, 2)
-	runner_glow.set_anchors_preset(PRESET_CENTER)
-	runner_glow.offset_left = -325
-	runner_glow.offset_top = 74
-	runner_glow.offset_right = 325
-	runner_glow.offset_bottom = 76
-	runner_glow.color = Color(0.85, 0.25, 0.15, 0.6)
-	stage.add_child(runner_glow)
-
-	# Speed dust particles shooting backwards behind Nabab's sprint
-	loading_dust_particles = CPUParticles2D.new()
-	loading_dust_particles.name = "RunningDust"
-	loading_dust_particles.position = Vector2(330, 168)
-	loading_dust_particles.direction = Vector2(-1, -0.3)
-	loading_dust_particles.spread = 20.0
-	loading_dust_particles.gravity = Vector2(0, 80)
-	loading_dust_particles.initial_velocity_min = 120.0
-	loading_dust_particles.initial_velocity_max = 240.0
-	loading_dust_particles.lifetime = 0.4
-	loading_dust_particles.amount = 26
-	loading_dust_particles.scale_amount_min = 2.0
-	loading_dust_particles.scale_amount_max = 4.5
-	loading_dust_particles.color = Color(0.9, 0.78, 0.45, 0.7)
-	stage.add_child(loading_dust_particles)
-
-	# Nabab Running Sprite!
-	loading_nobab_sprite = AnimatedSprite2D.new()
-	loading_nobab_sprite.name = "LoadingNababSprite"
-	loading_nobab_sprite.position = Vector2(350, 85)
-	loading_nobab_sprite.scale = Vector2(4.5, 4.5)
-	loading_nobab_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	stage.add_child(loading_nobab_sprite)
-
-	var frames = get_nobab_sprite_frames()
-	if frames:
-		loading_nobab_sprite.sprite_frames = frames
-		if frames.has_animation("sprint"):
-			loading_nobab_sprite.play("sprint")
-
-	# 4. Progress Bar Section
-	var bar_box = Control.new()
-	bar_box.set_anchors_preset(PRESET_CENTER)
-	bar_box.custom_minimum_size = Vector2(650, 50)
-	bar_box.offset_left = -325
-	bar_box.offset_top = 90
-	bar_box.offset_right = 325
-	bar_box.offset_bottom = 140
-	loading_container.add_child(bar_box)
+	var header: Label = make_label.call("RAVENSFALL CATHEDRAL", 44, Color("E6C280"))
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var header_font := load("res://assets/fonts/CinzelDecorative-Bold.ttf") as Font
+	if header_font:
+		header.add_theme_font_override("font", header_font)
+	header.add_theme_color_override("font_shadow_color", Color("100A13"))
+	header.add_theme_constant_override("shadow_offset_y", 2)
+	column.add_child(header)
+	column.add_child(make_label.call("ACT I — THE RUSTED SPIRES", 16, Color("A89F91")))
 
 	loading_progress_bar = ProgressBar.new()
-	loading_progress_bar.custom_minimum_size = Vector2(650, 22)
-	loading_progress_bar.set_anchors_preset(PRESET_CENTER)
-	loading_progress_bar.offset_left = -325
-	loading_progress_bar.offset_top = -11
-	loading_progress_bar.offset_right = 325
-	loading_progress_bar.offset_bottom = 11
-	loading_progress_bar.min_value = 0.0
-	loading_progress_bar.max_value = 100.0
-	loading_progress_bar.value = 0.0
+	loading_progress_bar.custom_minimum_size = Vector2(620, 16)
+	loading_progress_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	loading_progress_bar.show_percentage = false
+	loading_progress_bar.step = 0.0
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("120E18")
+	track.border_color = Color("7A5C43")
+	track.set_border_width_all(1)
+	track.set_corner_radius_all(1)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("A81B2C")
+	fill.border_color = Color("D66555")
+	fill.border_width_right = 2
+	fill.set_corner_radius_all(1)
+	loading_progress_bar.add_theme_stylebox_override("background", track)
+	loading_progress_bar.add_theme_stylebox_override("fill", fill)
+	column.add_child(loading_progress_bar)
 
-	var bar_bg = create_stylebox(Color(0.06, 0.04, 0.10, 0.95), Color(0.7, 0.52, 0.25, 0.85), 6, 2)
-	var bar_fill = create_stylebox(Color(0.85, 0.28, 0.15, 0.95), Color(1.0, 0.82, 0.35, 1.0), 5, 1)
-	loading_progress_bar.add_theme_stylebox_override("background", bar_bg)
-	loading_progress_bar.add_theme_stylebox_override("fill", bar_fill)
-	bar_box.add_child(loading_progress_bar)
+	loading_percent_label = make_label.call("0%", 15, Color("E8DEC8"))
+	column.add_child(loading_percent_label)
 
-	# Percentage Label
-	loading_percent_label = Label.new()
-	loading_percent_label.text = "0 %"
-	if pop_font:
-		loading_percent_label.add_theme_font_override("font", pop_font)
-	loading_percent_label.add_theme_font_size_override("font_size", 16)
-	loading_percent_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5, 1.0))
-	loading_percent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	loading_percent_label.set_anchors_preset(PRESET_CENTER)
-	loading_percent_label.offset_left = -100
-	loading_percent_label.offset_top = 22
-	loading_percent_label.offset_right = 100
-	loading_percent_label.offset_bottom = 48
-	bar_box.add_child(loading_percent_label)
+	var plaque := PanelContainer.new()
+	var plaque_style := StyleBoxFlat.new()
+	plaque_style.bg_color = Color("100C16")
+	plaque_style.bg_color.a = 0.88
+	plaque_style.border_color = Color("5E463C")
+	plaque_style.set_border_width_all(1)
+	plaque_style.content_margin_left = 16
+	plaque_style.content_margin_right = 16
+	plaque_style.content_margin_top = 12
+	plaque_style.content_margin_bottom = 12
+	plaque.add_theme_stylebox_override("panel", plaque_style)
+	column.add_child(plaque)
+	loading_tip_label = make_label.call(loading_tips[0], 18, Color("E8DEC8"))
+	loading_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	plaque.add_child(loading_tip_label)
 
-	# 5. Tips Box
-	var tips_box = VBoxContainer.new()
-	tips_box.set_anchors_preset(PRESET_CENTER)
-	tips_box.custom_minimum_size = Vector2(800, 100)
-	tips_box.offset_left = -400
-	tips_box.offset_top = 180
-	tips_box.offset_right = 400
-	tips_box.offset_bottom = 280
-	tips_box.add_theme_constant_override("separation", 10)
-	tips_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	loading_container.add_child(tips_box)
+	var runner := VBoxContainer.new()
+	runner.name = "LoadingRunner"
+	runner.set_anchors_preset(PRESET_BOTTOM_RIGHT)
+	runner.offset_left = -196
+	runner.offset_right = -64
+	runner.offset_top = -184
+	runner.offset_bottom = -64
+	runner.add_theme_constant_override("separation", 4)
+	loading_container.add_child(runner)
+	var sprite_slot := Control.new()
+	sprite_slot.custom_minimum_size = Vector2(132, 92)
+	sprite_slot.clip_contents = true
+	runner.add_child(sprite_slot)
+	loading_nobab_sprite = AnimatedSprite2D.new()
+	loading_nobab_sprite.position = Vector2(66, 46)
+	loading_nobab_sprite.scale = Vector2(2, 2)
+	loading_nobab_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	loading_nobab_sprite.sprite_frames = get_nobab_sprite_frames()
+	sprite_slot.add_child(loading_nobab_sprite)
+	runner.add_child(make_label.call("LOADING...", 13, Color("BA9D69")))
 
-	var dec_tips = Label.new()
-	dec_tips.text = "✦  ━━━━━━━━━━━━━ ⚔ ━━━━━━━━━━━━━  ✦"
-	dec_tips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dec_tips.add_theme_color_override("font_color", Color(0.75, 0.55, 0.3, 0.65))
-	tips_box.add_child(dec_tips)
-
-	loading_tip_label = Label.new()
-	loading_tip_label.text = loading_tips[0]
-	loading_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	loading_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	loading_tip_label.add_theme_font_size_override("font_size", 15)
-	loading_tip_label.add_theme_color_override("font_color", Color(0.9, 0.86, 0.95, 0.9))
-	tips_box.add_child(loading_tip_label)
+	var fit_loading := func():
+		var viewport_size := loading_container.size
+		column.custom_minimum_size.x = clampf(viewport_size.x - 48.0, 0.0, 680.0)
+		loading_progress_bar.custom_minimum_size.x = maxf(0.0, column.custom_minimum_size.x - 60.0)
+		embers.position = Vector2(viewport_size.x * 0.5, viewport_size.y - 52)
+		embers.emission_rect_extents = Vector2(viewport_size.x * 0.48, 80)
+		runner.visible = not column.get_global_rect().grow(16).intersects(runner.get_global_rect())
+	loading_container.resized.connect(fit_loading)
+	column.item_rect_changed.connect(fit_loading)
+	fit_loading.call_deferred()
 
 # ================= LOADING CONTROL HELPERS =================
 func start_loading_sequence(on_complete: Callable = Callable()):
@@ -580,7 +526,6 @@ func start_loading_sequence(on_complete: Callable = Callable()):
 	loading_callback = on_complete
 	loading_progress = 0.0
 	loading_timer = 0.0
-	loading_dots_timer = 0.0
 
 	# Hide menu views & flames
 	if main_view_container:
@@ -611,6 +556,8 @@ func start_loading_sequence(on_complete: Callable = Callable()):
 	if loading_nobab_sprite and loading_nobab_sprite.sprite_frames:
 		if loading_nobab_sprite.sprite_frames.has_animation("sprint"):
 			loading_nobab_sprite.play("sprint")
+		elif loading_nobab_sprite.sprite_frames.has_animation("walk"):
+			loading_nobab_sprite.play("walk")
 
 func finish_loading_sequence():
 	if not is_loading:
