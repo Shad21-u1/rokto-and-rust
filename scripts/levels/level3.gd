@@ -972,15 +972,17 @@ func _on_main_boss_defeated(_node: Node) -> void:
 	_colosseum_lock_gate = null
 	if boss_vbox:
 		boss_vbox.visible = false
-	if boss_music and boss_music.playing:
-		var tw := create_tween()
-		tw.tween_property(boss_music, "volume_db", -40.0, 1.2)
-		tw.finished.connect(boss_music.stop)
 	_run_boss_dialogue([
 		{"speaker": "THE RAVEN", "voice": "narrator", "color": Color(0.95, 0.92, 0.55), "text": "The Executioner falls. Beyond this spire, the Betrayer waits."}
 	], func():
-		_update_objective("ACT I COMPLETE  •  [R] REPLAY  •  [ESC] MENU")
-		_flash_status("ACT I COMPLETE.")
+		var overlay := CanvasLayer.new()
+		overlay.layer = 100
+		add_child(overlay)
+		var cinematic := preload("res://scenes/ui/intro_cinematic.tscn").instantiate()
+		cinematic.set("ending_mode", true)
+		cinematic.set("combat_music", boss_music)
+		overlay.add_child(cinematic)
+		get_tree().paused = true
 	)
 
 func _on_player_died() -> void:

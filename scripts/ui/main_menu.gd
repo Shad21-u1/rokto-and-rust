@@ -3,7 +3,7 @@ extends Control
 signal play_game
 
 @export var standalone_menu: bool = false
-@export_file("*.tscn") var launch_target_scene: String = "res://scenes/levels/level3.tscn"
+@export_file("*.tscn") var launch_target_scene: String = "res://scenes/ui/intro_cinematic.tscn"
 
 @onready var backdrop = get_node_or_null("Backdrop")
 @onready var menu_music: AudioStreamPlayer = get_node_or_null("MainMenuMusic")
@@ -605,7 +605,8 @@ func start_loading_sequence(on_complete: Callable = Callable()):
 
 	if menu_music and menu_music.playing:
 		var m_tw = create_tween()
-		m_tw.tween_property(menu_music, "volume_db", -36.0, LOADING_DURATION * 0.85)
+		m_tw.tween_property(menu_music, "volume_db", -48.0, LOADING_DURATION * 0.85)
+		m_tw.finished.connect(menu_music.stop)
 
 	if loading_nobab_sprite and loading_nobab_sprite.sprite_frames:
 		if loading_nobab_sprite.sprite_frames.has_animation("sprint"):
@@ -620,9 +621,9 @@ func finish_loading_sequence():
 	if loading_container:
 		out_tween.tween_property(loading_container, "modulate:a", 0.0, 0.2)
 	out_tween.finished.connect(func():
+		if menu_music and menu_music.playing:
+			menu_music.stop()
 		if standalone_menu or not play_game.has_connections():
-			if menu_music and menu_music.playing:
-				menu_music.stop()
 			if ResourceLoader.exists(launch_target_scene):
 				get_tree().change_scene_to_file(launch_target_scene)
 				return
@@ -884,7 +885,8 @@ func build_char_select_view():
 			var available := stage_space.size - Vector2(36, 28)
 			var factor := maxf(1.0, floorf(minf(available.x / largest_frame.x, available.y / largest_frame.y)))
 			moveset_preview_sprite.position = (stage_space.size * 0.5).round()
-			moveset_preview_sprite.scale = Vector2(factor, factor)
+			var showcase_scale := maxf(1.0, roundf(factor * 1.85))
+			moveset_preview_sprite.scale = Vector2(showcase_scale, showcase_scale)
 		stage_space.resized.connect(fit_preview)
 		fit_preview.call_deferred()
 
@@ -931,7 +933,7 @@ func build_char_select_view():
 	moves.add_child(create_move_card("STEEL PARRY", "[RMB / E]", "Deflect attack flashes and fireballs for +40 Rokto, a stagger, and a 1.75× critical hit.", Color("f3d399")))
 	moves.add_child(create_move_card("PHANTOM DASH", "[SHIFT / C]", "Blink through danger. A successful parry instantly resets the cooldown.", Color("c6b4df")))
 	moves.add_child(create_move_card("BLOOD MEND", "[Q]", "Spend 50 Rokto to restore 1 HP.", Color("d8a6a7")))
-	moves.add_child(create_move_card("BERSERK MODE", "[T / K]", "Spend 100 Rokto for 1.5× damage and zero dash cooldown. Each kill adds 1.5 seconds.", Color("f1a0a5")))
+	moves.add_child(create_move_card("BLOOD OVERDRIVE", "[T / K]", "Spend 100 Rokto OR sacrifice 1 HP for Blood-Noir overdrive: Dash-Slash, Crescent Waves, +1 HP on kill.", Color("f1a0a5")))
 
 func create_move_card(move_title: String, keys: String, desc: String, accent_col: Color) -> PanelContainer:
 	var card := PanelContainer.new()
@@ -976,7 +978,7 @@ func cycle_moveset_animation():
 	if not moveset_preview_sprite or not moveset_preview_sprite.sprite_frames:
 		return
 	var animations: Array[StringName] = [&"sword", &"parry", &"dodge", &"heal", &"berserk_activate"]
-	var names := ["VOID BLADE", "STEEL PARRY", "PHANTOM DASH", "BLOOD MEND", "BERSERK MODE"]
+	var names := ["VOID BLADE", "STEEL PARRY", "PHANTOM DASH", "BLOOD MEND", "BLOOD OVERDRIVE"]
 	var frames := moveset_preview_sprite.sprite_frames
 	for i in range(animations.size()):
 		moveset_anim_index = (moveset_anim_index + 1) % animations.size()

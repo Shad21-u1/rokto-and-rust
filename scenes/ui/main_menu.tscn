@@ -12,7 +12,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_mainmenu")
 standalone_menu = true
-launch_target_scene = "res://scenes/levels/level3.tscn"
+launch_target_scene = "res://scenes/ui/intro_cinematic.tscn"
 
 [node name="Backdrop" type="ColorRect" parent="."]
 layout_mode = 1
