@@ -589,6 +589,14 @@ func _begin_attack() -> void:
 		anim_sprite.pause()
 		anim_sprite.set_frame_and_progress(0, 0.0)
 	_set_facing(_attack_dir)
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		if enemy_type == "mecha_golem" and _attack == Attack.SLAM:
+			sfx.play("golem_slam", -2.0)
+		elif enemy_type == "undead_executioner" and _attack in [Attack.SLASH, Attack.SWEEP]:
+			sfx.play("executioner_scythe", -2.5)
+		elif enemy_type in MELEE_CHASERS:
+			sfx.play("mob_slash", -6.0)
 
 func _update_attack(delta: float, player: Node2D) -> void:
 	var progress := minf(_state_time / _attack_duration, 1.0)
@@ -722,6 +730,12 @@ func _fire_projectile(player: Node2D) -> void:
 		sprite.play("fly")
 	get_parent().add_child(shot)
 	shot.global_position = muzzle
+	var sfx := get_node_or_null("/root/SfxSynth")
+	if sfx and sfx.has_method("play"):
+		if enemy_type == "mecha_golem":
+			sfx.play("golem_shot", -3.0)
+		elif enemy_type == "undead_executioner":
+			sfx.play("scythe_wave", -2.5)
 	if enemy_type in ["mecha_golem", "undead_executioner"]:
 		_track_encounter_spawn(shot)
 
@@ -815,7 +829,7 @@ func _update_plunge_return(player: Node2D) -> void:
 		_spawn_teleport_sparks(global_position)
 		var sfx := get_node_or_null("/root/SfxSynth")
 		if sfx and sfx.has_method("play"):
-			sfx.play("mech_arm", -2.5)
+			sfx.play("golem_slam" if enemy_type == "mecha_golem" else "mech_arm", -2.0)
 		if player and player.has_method("trigger_camera_shake"):
 			player.call("trigger_camera_shake", 6.5, 0.22)
 		attack_cooldown = 0.7

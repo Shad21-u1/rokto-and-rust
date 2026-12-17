@@ -136,6 +136,24 @@ func _build_sfx_bank() -> void:
 		_band_noise(1.0, Vector2(1450, 5200), Vector2(680, 2500), 0.58, 0.05, 1.9, 54.0),
 		_bell(1.0, [92.0, 130.0, 615.0, 922.0], [0.20, 0.16, 0.18, 0.12], [2.1, 2.5, 3.2, 4.0], 0.04, 0.015, 0.25),
 	]))
+	_register_cue("mob_slash", _band_noise.bind(0.18, Vector2(300, 2600), Vector2(950, 5800), 0.58, 0.02, 2.6))
+	_register_cue("golem_slam", func(): return _mix([
+		_thump(82.0, 30.0, 0.42, 0.72, 0.14),
+		_band_noise(0.32, Vector2(85, 1100), Vector2(55, 420), 0.52, 0.005, 3.4, 24.0),
+	]))
+	_register_cue("golem_shot", func(): return _mix([
+		_thump(130.0, 48.0, 0.22, 0.50, 0.10),
+		_band_noise(0.28, Vector2(280, 2800), Vector2(820, 6400), 0.56, 0.02, 2.8),
+	]))
+	_register_cue("executioner_scythe", _band_noise.bind(0.36, Vector2(190, 2100), Vector2(650, 5200), 0.64, 0.03, 2.1))
+	_register_cue("scythe_wave", func(): return _mix([
+		_band_noise(0.38, Vector2(380, 3600), Vector2(920, 6200), 0.58, 0.02, 2.2, 32.0),
+		_bell(0.34, [240.0, 510.0], [0.14, 0.09], [4.5, 6.2], 0.01),
+	]))
+	_register_cue("boss_entrance_hit", func(): return _mix([
+		_thump(76.0, 28.0, 0.45, 0.75, 0.18),
+		_band_noise(0.42, Vector2(110, 1800), Vector2(65, 580), 0.56, 0.01, 2.8),
+	]))
 	_register_cue("voice_overlord", _voice_tick.bind(110.0, Vector2(160, 970)))
 	_register_cue("voice_guard", _voice_tick.bind(153.0, Vector2(260, 1430)))
 	_register_cue("voice_nabab", _voice_tick.bind(132.0, Vector2(220, 1250)), "voice_narrator")

@@ -781,6 +781,7 @@ func _check_zone_triggers() -> void:
 			if player.has_method("trigger_camera_shake"):
 				player.call("trigger_camera_shake", 10.5, 0.6)
 			_play_sfx("boss_roar_colossus", -1.5)
+			_play_sfx("boss_entrance_hit", -2.0)
 			_run_boss_dialogue([
 				{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Iron does not bend."},
 				{"speaker": "RUSTED COLOSSUS", "voice": "guard", "color": Color(0.45, 0.85, 1.0), "text": "Your blood ends here."}
@@ -813,6 +814,7 @@ func _check_zone_triggers() -> void:
 			if player.has_method("trigger_camera_shake"):
 				player.call("trigger_camera_shake", 10.5, 0.6)
 			_play_sfx("boss_roar_executioner", -1.5)
+			_play_sfx("boss_entrance_hit", -2.0)
 			_crossfade_to_boss_music()
 			_run_boss_dialogue([
 				{"speaker": "UNDEAD EXECUTIONER", "voice": "overlord", "color": Color(0.85, 0.35, 0.45), "text": "Another traitor crawls from the crypt."},
