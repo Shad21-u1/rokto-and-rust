@@ -19,7 +19,7 @@ var _rokto_fill_rect: ColorRect
 var _hint_label: Label
 
 var _base_pos: Vector2 = Vector2.ZERO
-var _eff_scale: Vector2 = Vector2(3.8, 3.8)
+var _eff_scale: Vector2 = Vector2(4.9, 4.1)
 var _current_hp: float = 5.0
 var _max_hp: float = 5.0
 var _trail_ratio: float = 1.0
@@ -43,7 +43,7 @@ static func attach_to_hud(hud_root: Control, top_left_pos: Vector2 = Vector2(22.
 	var bar := NababHudBar.new()
 	bar.name = "NababHudBar"
 	bar._base_pos = top_left_pos
-	bar._eff_scale = Vector2(3.8, 3.8) if hud_scale.x > 5.0 else hud_scale
+	bar._eff_scale = Vector2(4.9, 4.1) if hud_scale.x > 5.0 else hud_scale
 	bar.position = top_left_pos
 	hud_root.add_child(bar)
 	return bar

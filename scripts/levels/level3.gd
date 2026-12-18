@@ -89,6 +89,8 @@ var _parry_slowmo_cd_boss_until: int = 0
 var _tut_slowmo_cd_until: int = 0
 var _boss_death_slowmo: bool = false
 var _slowmo_vignette: ColorRect = null
+var _motion_blur_rect: ColorRect = null
+var _motion_blur_mat: ShaderMaterial = null
 var _cam_zoom_tween: Tween = null
 var _target_cam_zoom: Vector2 = GAMEPLAY_ZOOM
 
@@ -347,6 +349,33 @@ func _ensure_world_ui_layer() -> void:
 		_slowmo_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_slowmo_vignette.color = Color(0.28, 0.56, 0.92, 0.0)
 		vig_layer.add_child(_slowmo_vignette)
+	if _motion_blur_rect == null or not is_instance_valid(_motion_blur_rect):
+		var mb_layer := CanvasLayer.new()
+		mb_layer.name = "MotionBlurLayer"
+		mb_layer.layer = 4
+		add_child(mb_layer)
+		_motion_blur_rect = ColorRect.new()
+		_motion_blur_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_motion_blur_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_motion_blur_rect.visible = false
+		_motion_blur_mat = ShaderMaterial.new()
+		var mb_shader := Shader.new()
+		mb_shader.code = """shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float blur_amount : hint_range(0.0, 0.04) = 0.0;
+uniform vec2 blur_dir = vec2(1.0, 0.35);
+void fragment() {
+	vec2 dir = normalize(blur_dir + (UV - vec2(0.5)) * 0.65) * blur_amount;
+	vec4 col = vec4(0.0);
+	for (int i = -3; i <= 3; i++) {
+		col += texture(screen_tex, clamp(SCREEN_UV + dir * float(i) * 0.33, vec2(0.001), vec2(0.999)));
+	}
+	COLOR = col / 7.0;
+}
+"""
+		_motion_blur_mat.shader = mb_shader
+		_motion_blur_rect.material = _motion_blur_mat
+		mb_layer.add_child(_motion_blur_rect)
 
 func _exit_tree() -> void:
 	_clear_parry_slowmo()
@@ -607,6 +636,19 @@ func _process(delta: float) -> void:
 		_update_tutorial_state(delta)
 		if nabab_hud_bar and player.get("is_berserk") and nabab_hud_bar.has_method("set_berserk_time"):
 			nabab_hud_bar.call("set_berserk_time", float(player.get("berserk_timer")), 5.0)
+
+	if is_instance_valid(_motion_blur_rect) and is_instance_valid(_motion_blur_mat) and player and is_instance_valid(player):
+		var shake_t: float = float(player.get("camera_shake_timer"))
+		var shake_s: float = float(player.get("camera_shake_strength"))
+		if shake_t > 0.0 and shake_s >= 5.5:
+			var shake_d: float = maxf(float(player.get("camera_shake_duration")), 0.01)
+			var ratio := clampf(shake_t / shake_d, 0.0, 1.0)
+			var amt := clampf((shake_s / 11.0) * ratio * 0.022, 0.0, 0.026)
+			_motion_blur_rect.visible = amt > 0.001
+			_motion_blur_mat.set_shader_parameter("blur_amount", amt)
+			_motion_blur_mat.set_shader_parameter("blur_dir", Vector2(cos(t * 24.0), sin(t * 19.0) * 0.55))
+		else:
+			_motion_blur_rect.visible = false
 
 	if boss_vbox and boss_vbox.visible and main_boss and is_instance_valid(main_boss):
 		var cur_hp: float = float(main_boss.get("current_health"))

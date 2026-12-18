@@ -3,7 +3,7 @@ extends Node
 const MIX_RATE := 44100
 const POOL_SIZE := 8
 const SFX_DIRECTORY := "res://assets/audio/sfx/"
-const SFX_EXTENSIONS := ["ogg", "wav", "mp3"]
+const SFX_EXTENSIONS := ["wav", "ogg", "mp3"]
 
 var _cache: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
@@ -55,17 +55,10 @@ func _register_cue(cue: String, synthesize: Callable, alias: String = "") -> voi
 func _load_override(cue: String) -> AudioStream:
 	for extension: String in SFX_EXTENSIONS:
 		var path := SFX_DIRECTORY + cue + "." + extension
-		var stream: AudioStream
-		if ResourceLoader.exists(path, "AudioStream"):
-			stream = ResourceLoader.load(path, "AudioStream") as AudioStream
-		elif FileAccess.file_exists(path):
-			# Also support loose files that have yet to go through the editor importer.
-			match extension:
-				"ogg": stream = AudioStreamOggVorbis.load_from_file(path)
-				"wav": stream = AudioStreamWAV.load_from_file(path)
-				"mp3": stream = AudioStreamMP3.load_from_file(path)
-		if stream:
-			return stream
+		if ResourceLoader.exists(path):
+			var stream := ResourceLoader.load(path) as AudioStream
+			if stream:
+				return stream
 	return null
 
 func _build_sfx_bank() -> void:

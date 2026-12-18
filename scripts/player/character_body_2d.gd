@@ -517,6 +517,7 @@ func _handle_wall_slide_movement(_delta: float):
 	velocity.x = -last_wall_normal_x * 24.0
 	if animated_sprite:
 		animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+		animated_sprite.position.x = last_wall_normal_x * 13.0
 		if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_slide") and animated_sprite.animation != "wall_slide":
 			animated_sprite.play("wall_slide")
 
@@ -912,6 +913,9 @@ func change_state(new_state: State):
 	if not animated_sprite:
 		return
 
+	if new_state != State.WALL_SLIDE:
+		animated_sprite.position.x = 0.0
+
 	match new_state:
 		State.IDLE:
 			play_anim("idle")
@@ -926,6 +930,7 @@ func change_state(new_state: State):
 				_play_sfx("cling", -8.0)
 			if absf(last_wall_normal_x) > 0.5:
 				animated_sprite.flip_h = (last_wall_normal_x < 0.0)
+				animated_sprite.position.x = last_wall_normal_x * 13.0
 			if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation("wall_slide"):
 				animated_sprite.play("wall_slide")
 			else:
@@ -1226,7 +1231,7 @@ func _update_sprite_wall_alignment(delta: float):
 	var target_x := 0.0
 	if current_state == State.WALL_SLIDE:
 		if absf(last_wall_normal_x) > 0.5:
-			target_x = -last_wall_normal_x * 1.5
+			target_x = last_wall_normal_x * 13.0
 	animated_sprite.position.x = move_toward(animated_sprite.position.x, target_x, 80.0 * delta)
 
 func _pulse_sprite_scale(target_scale: Vector2, duration: float = 0.16):

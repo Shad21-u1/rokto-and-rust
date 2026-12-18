@@ -9,3 +9,7 @@ _archive/
 .DS_Store
 Thumbs.db
 *.tmp
+
+# Local build exports & raw capture footage (>100MB binaries)
+build/
+footage/

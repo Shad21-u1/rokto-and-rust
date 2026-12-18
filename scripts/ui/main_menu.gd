@@ -165,7 +165,7 @@ func create_stylebox(bg_col: Color, border_col: Color, _corner: int = 6, _border
 	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		style.set_texture_margin(side, GOTHIC_PATCH_MARGIN)
 		style.set_content_margin(side, 14.0 if side in [SIDE_LEFT, SIDE_RIGHT] else 8.0)
-	var tint := Color(0.93, 0.91, 0.96).lerp(border_col, 0.20)
+	var tint := Color(0.96, 0.89, 0.90).lerp(border_col, 0.20)
 	var brightness := lerpf(0.90, 1.18, clampf(bg_col.get_luminance() * 3.0, 0.0, 1.0))
 	style.modulate_color = Color(tint.r * brightness, tint.g * brightness, tint.b * brightness, bg_col.a)
 	return style
@@ -176,10 +176,10 @@ func style_metroidvania_button(btn: Button, text: String, font_size: int = 18, i
 		btn.add_theme_font_override("font", pop_font)
 	btn.add_theme_font_size_override("font_size", font_size)
 	
-	var norm_bg = Color(0.12, 0.08, 0.20, 0.92) if not is_primary else Color(0.24, 0.12, 0.16, 0.95)
-	var norm_border = Color(0.65, 0.48, 0.28, 0.8) if not is_primary else Color(0.95, 0.65, 0.25, 0.95)
+	var norm_bg = Color(0.18, 0.05, 0.07, 0.92) if not is_primary else Color(0.26, 0.08, 0.10, 0.95)
+	var norm_border = Color(0.72, 0.42, 0.30, 0.85) if not is_primary else Color(0.95, 0.55, 0.25, 0.95)
 	
-	var hov_bg = Color(0.25, 0.15, 0.38, 1.0) if not is_primary else Color(0.40, 0.15, 0.22, 1.0)
+	var hov_bg = Color(0.36, 0.08, 0.11, 1.0) if not is_primary else Color(0.48, 0.11, 0.14, 1.0)
 	var hov_border = Color(1.0, 0.85, 0.45, 1.0)
 
 	btn.add_theme_stylebox_override("normal", create_stylebox(norm_bg, norm_border, 6, 2))
@@ -232,6 +232,20 @@ func build_level3_background():
 	svc.set_anchors_preset(PRESET_FULL_RECT)
 	svc.stretch = true
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Shift purple dungeon lighting into a deep crimson/blood-rust hue matching game style
+	var red_shader := Shader.new()
+	red_shader.code = """shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+	float purple_amt = clamp((c.b - c.r) * 2.2 + (c.b - c.g) * 1.4, 0.0, 1.0);
+	vec3 crimson = vec3(lum * 1.38 + 0.04, lum * 0.42, lum * 0.46);
+	c.rgb = mix(c.rgb * vec3(1.12, 0.82, 0.80), crimson, 0.55 + 0.35 * purple_amt);
+	COLOR = c;
+}"""
+	var red_mat := ShaderMaterial.new()
+	red_mat.shader = red_shader
+	svc.material = red_mat
 	l3_bg_container.add_child(svc)
 
 	l3_subviewport = SubViewport.new()
@@ -280,9 +294,9 @@ func build_level3_background():
 	var vig_grad = Gradient.new()
 	vig_grad.offsets = PackedFloat32Array([0.35, 0.85, 1.0])
 	vig_grad.colors = PackedColorArray([
-		Color(0.02, 0.01, 0.05, 0.25),
-		Color(0.02, 0.01, 0.05, 0.55),
-		Color(0.01, 0.01, 0.03, 0.78)
+		Color(0.08, 0.01, 0.015, 0.25),
+		Color(0.06, 0.01, 0.015, 0.58),
+		Color(0.02, 0.005, 0.008, 0.82)
 	])
 	var vig_tex = GradientTexture2D.new()
 	vig_tex.gradient = vig_grad
@@ -383,7 +397,7 @@ func build_loading_screen_view():
 		cathedral.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		cathedral.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		cathedral.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		cathedral.modulate = Color(0.28, 0.23, 0.32, 0.45)
+		cathedral.modulate = Color(0.34, 0.18, 0.20, 0.45)
 		loading_container.add_child(cathedral)
 		cathedral.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
@@ -686,8 +700,8 @@ func build_main_view():
 			sel_holder.add_child(sel_anim)
 
 	var hit_empty := StyleBoxEmpty.new()
-	var hit_hover := create_stylebox(Color(0.02, 0.01, 0.05, 0.16), Color(0.05, 0.02, 0.08, 0.95), 0, 3)
-	var hit_press := create_stylebox(Color(0.02, 0.01, 0.05, 0.30), Color(0.02, 0.01, 0.04, 1.0), 0, 4)
+	var hit_hover := create_stylebox(Color(0.14, 0.02, 0.03, 0.22), Color(0.45, 0.08, 0.10, 0.95), 0, 3)
+	var hit_press := create_stylebox(Color(0.10, 0.01, 0.02, 0.36), Color(0.28, 0.04, 0.06, 1.0), 0, 4)
 
 	var set_sword_for_btn := func(b: Button):
 		# Tip of 64x64 sword is at x=24, vertical center at y=27.5 -> at 3.8x scale: offset (+30.4, +17.1)
@@ -980,8 +994,8 @@ func build_options_view():
 			opt_holder.add_child(opt_spr)
 
 	var hit_empty := StyleBoxEmpty.new()
-	var hit_hover := create_stylebox(Color(0.02, 0.01, 0.05, 0.16), Color(0.05, 0.02, 0.08, 0.95), 0, 3)
-	var hit_press := create_stylebox(Color(0.02, 0.01, 0.05, 0.30), Color(0.02, 0.01, 0.04, 1.0), 0, 4)
+	var hit_hover := create_stylebox(Color(0.14, 0.02, 0.03, 0.22), Color(0.45, 0.08, 0.10, 0.95), 0, 3)
+	var hit_press := create_stylebox(Color(0.10, 0.01, 0.02, 0.36), Color(0.28, 0.04, 0.06, 1.0), 0, 4)
 
 	var set_opt_sword := func(b: Button):
 		opt_sword_target = Vector2(b.position.x + b.size.x + 14.0 + 30.4, b.position.y + b.size.y * 0.5 + 17.1)

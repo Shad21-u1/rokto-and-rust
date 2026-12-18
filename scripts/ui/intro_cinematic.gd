@@ -137,10 +137,6 @@ func _show_panel() -> void:
 	var path := ART + ("ending_act1.png" if ending_mode else PANELS[_index])
 	if ResourceLoader.exists(path):
 		_art.texture = load(path) as Texture2D
-	elif FileAccess.file_exists(path):
-		var image := Image.load_from_file(path)
-		if image and not image.is_empty():
-			_art.texture = ImageTexture.create_from_image(image)
 	_caption.text = "The wardens of Ravensfall have fallen. Beyond this spire, the Betrayer awaits." if ending_mode else LINES[_index]
 	_caption.visible_characters = 0
 	_art.scale = Vector2.ONE
@@ -162,8 +158,11 @@ func _process(delta: float) -> void:
 		return
 	_clock -= delta
 	if _phase == Phase.HOLD:
-		if not ending_mode and _clock <= 0.0:
-			_advance()
+		if _clock <= 0.0:
+			if ending_mode:
+				_open_credits()
+			else:
+				_advance()
 		return
 	while _clock <= 0.0 and _phase == Phase.TYPING:
 		var character := _caption.text.substr(_caption.visible_characters, 1)
@@ -177,7 +176,7 @@ func _process(delta: float) -> void:
 func _finish_line() -> void:
 	_caption.visible_characters = -1
 	_phase = Phase.HOLD
-	_clock = 2.2
+	_clock = 4.5 if ending_mode else 2.2
 	if not ending_mode and _index == PANELS.size() - 1:
 		_cue("berserk_activate", -16.0)
 		_flash.color.a = 0.55
@@ -193,8 +192,6 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_exit_to(LEVEL)
 			return
-	if ending_mode:
-		return
 	var next_key: bool = event is InputEventKey and event.pressed and not event.is_echo() and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]
 	var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
 	if next_key or click:
@@ -202,7 +199,34 @@ func _input(event: InputEvent) -> void:
 		if _phase == Phase.TYPING:
 			_finish_line()
 		elif _phase == Phase.HOLD:
-			_advance()
+			if ending_mode:
+				_open_credits()
+			else:
+				_advance()
+
+func _open_credits() -> void:
+	if _phase == Phase.EXIT:
+		return
+	_phase = Phase.EXIT
+	if _transition and _transition.is_valid():
+		_transition.kill()
+	if _music_fade and _music_fade.is_valid():
+		_music_fade.kill()
+	var fade := create_tween()
+	fade.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	fade.tween_property(_black, "modulate:a", 1.0, 0.45)
+	fade.finished.connect(func():
+		var credits := Control.new()
+		credits.process_mode = Node.PROCESS_MODE_ALWAYS
+		credits.size = get_viewport_rect().size
+		credits.set_script(preload("res://scripts/ui/credits_scene.gd"))
+		if is_instance_valid(_score):
+			remove_child(_score)
+			credits.add_child(_score)
+			credits.set("score_player", _score)
+		get_parent().add_child(credits)
+		queue_free()
+	)
 
 func _advance() -> void:
 	if _index == PANELS.size() - 1:
@@ -267,13 +291,7 @@ func _start_score() -> void:
 		_music_fade.finished.connect(combat_music.stop)
 
 func _music_stream(path: String) -> AudioStream:
-	if ResourceLoader.exists(path):
-		return load(path) as AudioStream
-	if not FileAccess.file_exists(path):
-		return null
-	if path.ends_with(".ogg"):
-		return AudioStreamOggVorbis.load_from_file(path)
-	return AudioStreamMP3.load_from_file(path)
+	return load(path) as AudioStream if ResourceLoader.exists(path) else null
 
 func _music_box() -> AudioStreamWAV:
 	const RATE := 44100
