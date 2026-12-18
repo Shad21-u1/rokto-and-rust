@@ -13,3 +13,4 @@ Thumbs.db
 # Local build exports & raw capture footage (>100MB binaries)
 build/
 footage/
+docs/screenshots/*.import
